@@ -19,25 +19,32 @@
 }
 
 .nav-rail {
+  position: relative;
   z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 0;
-  background: rgba(4, 7, 11, 0.92);
-  border-right: 1px solid var(--line);
+  gap: 6px;
+  padding: 12px 0 14px;
+  border-right: 1px solid rgba(148, 163, 184, 0.1);
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(34, 211, 238, 0.06), transparent 60%),
+    linear-gradient(180deg, rgba(7, 11, 18, 0.98), rgba(3, 6, 10, 0.96));
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.02);
 }
 
 .rail-brand {
   display: grid;
-  width: 38px;
-  height: 38px;
-  margin-bottom: 10px;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 12px;
   place-items: center;
-  border: 1px solid rgba(125, 211, 252, 0.22);
-  border-radius: 6px;
-  background: rgba(125, 211, 252, 0.06);
+  border: 1px solid rgba(34, 211, 238, 0.26);
+  border-radius: 10px;
+  background:
+    radial-gradient(80% 80% at 30% 20%, rgba(34, 211, 238, 0.22), transparent 70%),
+    rgba(8, 13, 22, 0.9);
+  box-shadow: 0 6px 18px -10px rgba(34, 211, 238, 0.55);
   color: var(--cyan);
 }
 
@@ -45,48 +52,143 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
+  padding: 6px 0;
+}
+
+.rail-group + .rail-group {
+  border-top: 1px solid rgba(148, 163, 184, 0.08);
 }
 
 .rail-bottom {
   margin-top: auto;
+  padding-top: 10px;
 }
 
 .rail-button {
   position: relative;
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   place-items: center;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 10px;
   background: transparent;
-  color: var(--faint);
+  color: rgba(148, 163, 184, 0.72);
   cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+  transition:
+    color 0.14s ease,
+    background 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.08s ease;
 }
 
 .rail-button:hover {
-  color: var(--text);
-  background: rgba(125, 211, 252, 0.06);
+  color: #e2e8f0;
+  background: rgba(125, 211, 252, 0.07);
+}
+
+.rail-button:active {
+  transform: translateY(1px);
+}
+
+.rail-button:focus-visible {
+  outline: 2px solid rgba(34, 211, 238, 0.6);
+  outline-offset: 2px;
 }
 
 .rail-button[aria-pressed="true"] {
-  border-color: rgba(125, 211, 252, 0.24);
-  background: rgba(125, 211, 252, 0.08);
+  border-color: rgba(34, 211, 238, 0.3);
+  background:
+    linear-gradient(180deg, rgba(34, 211, 238, 0.16), rgba(34, 211, 238, 0.05));
+  box-shadow:
+    0 0 0 1px rgba(34, 211, 238, 0.05),
+    0 8px 22px -14px rgba(34, 211, 238, 0.8);
   color: var(--cyan);
 }
 
 .rail-button[aria-pressed="true"]::before {
   content: "";
   position: absolute;
-  left: -9px;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--cyan);
+  left: -10px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #67e8f9, #0891b2);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.7);
+}
+
+/* Floating tooltip (portalled to <body>) so the drawer's backdrop-filter
+   cannot paint over it. Twin sizes: right of the rail on desktop, above the
+   bottom tab bar on phones. */
+.rail-tooltip {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 2px;
+  width: 236px;
+  padding: 8px 11px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+  background: #060a11;
+  box-shadow: 0 16px 38px -18px rgba(0, 0, 0, 0.95);
+  text-align: left;
+  pointer-events: none;
+  animation: rail-tooltip-in 0.12s ease;
+}
+
+.rail-tooltip.is-right {
+  transform: translateY(-50%);
+}
+
+.rail-tooltip.is-top {
+  width: 200px;
+  transform: translate(-50%, -100%);
+}
+
+.rail-tooltip::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translateY(-50%) rotate(45deg);
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  background: #060a11;
+}
+
+.rail-tooltip.is-top::before {
+  left: 50%;
+  top: auto;
+  bottom: -4px;
+  transform: translateX(-50%) rotate(45deg);
+  border-top: 0;
+  border-left: 0;
+  border-right: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.rail-tooltip strong {
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.rail-tooltip small {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+@keyframes rail-tooltip-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .rail-badge {
@@ -111,6 +213,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--rose);
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.8);
 }
 
 /* ---- drawer page ------------------------------------------------------- */
@@ -325,10 +428,18 @@
     flex-direction: row;
     gap: 2px;
     width: auto;
+    padding: 0;
+  }
+
+  .rail-group + .rail-group {
+    padding-left: 4px;
+    border-top: 0;
+    border-left: 1px solid rgba(148, 163, 184, 0.08);
   }
 
   .rail-bottom {
     margin-top: 0;
+    padding-top: 0;
   }
 
   .rail-button {

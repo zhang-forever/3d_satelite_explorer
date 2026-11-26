@@ -145,6 +145,13 @@ export const copy = {
     resetView: "回到初始视角",
     emptyCatalogHint: "还没有加载任何物体",
     openCatalogs: "打开数据分组",
+    railCatalogsHint: "加载并选择 CelesTrak 数据分组",
+    railSearchHint: "按名称或 NORAD 编号查找目标",
+    railFilterHint: "按类型和轨道高度筛选可见物体",
+    railAnalysisHint: "交会计算、过境预测与天空星图",
+    railWatchlistHint: "收藏目标，快速定位与持续跟踪",
+    railStatusHint: "查看数据源新鲜度与刷新状态",
+    railToolsHint: "坐标参考、显示设置与快捷键",
     errorUpstream: "无法连接 CelesTrak 数据源",
     errorTimeout: "CelesTrak 请求超时",
     errorRejected: "CelesTrak 拒绝访问，已暂停自动下载",
@@ -298,7 +305,14 @@ export const copy = {
     exitFollow: "Exit follow",
     resetView: "Reset to opening view",
     emptyCatalogHint: "No objects loaded yet",
-    openCatalogs: "Open catalogs"
+    openCatalogs: "Open catalogs",
+    railCatalogsHint: "Load and choose CelesTrak catalog groups",
+    railSearchHint: "Find objects by name or NORAD ID",
+    railFilterHint: "Filter visible objects by type and altitude",
+    railAnalysisHint: "Conjunctions, pass prediction and sky view",
+    railWatchlistHint: "Bookmark objects for quick access",
+    railStatusHint: "Check data freshness and refresh status",
+    railToolsHint: "Reference frames, display options and shortcuts"
   }
 } satisfies Record<Locale, Record<string, string>>;
 
