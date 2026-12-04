@@ -45,9 +45,13 @@ type GetGpOptions = {
 
 export const GP_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const FAILURE_COOLDOWN_MS = 2 * 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 15_000;
+// The `active` group is a ~7 MB download; a 15 s budget aborted the body while
+// it was still streaming, which surfaced as "CelesTrak returned 200" parse
+// failures and left the catalog empty.
+const FETCH_TIMEOUT_MS = 60_000;
 const memoryCache = new Map<string, StoredPayload>();
 const inFlight = new Map<string, Promise<CachedGpPayload>>();
+const backgroundRefreshes = new Set<string>();
 const cacheReadErrors = new Map<string, string>();
 
 export function getCacheDirectory() {
@@ -322,7 +326,6 @@ function emptySnapshot(groupId: string): StoredPayload {
 }
 
 async function loadGpGroup(group: CatalogDefinition, options: GetGpOptions, cacheDir: string) {
-  const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? new Date();
   const maxAgeMs = options.maxAgeMs ?? GP_REFRESH_INTERVAL_MS;
   const allowFallback = options.allowFallback ?? options.cacheDir === undefined;
@@ -333,12 +336,68 @@ async function loadGpGroup(group: CatalogDefinition, options: GetGpOptions, cach
   if (cached?.blockedStatus) {
     return toPublicPayload(group, cached, cached.fetchedAt ? "stale" : "miss", true);
   }
-  if (!options.force && cached?.nextRetryAt && Date.parse(cached.nextRetryAt) > now.getTime()) {
-    return toPublicPayload(group, cached, cached.fetchedAt ? "stale" : "miss", true);
-  }
+  // An explicit refresh is the one path that must wait for the upstream.
+  if (options.force) return refreshGroup(group, options, cacheDir, cached, now, allowFallback);
   if (cached && isFresh(cached.fetchedAt, now, maxAgeMs)) {
     return toPublicPayload(group, cached, "hit", false);
   }
+  if (cached?.nextRetryAt && Date.parse(cached.nextRetryAt) > now.getTime()) {
+    return toPublicPayload(group, cached, cached.fetchedAt ? "stale" : "miss", true);
+  }
+
+  // Injected fetchers (tests, bootstrap scripts) keep the deterministic
+  // blocking path; production traffic rides the stale-while-revalidate path.
+  const serveStaleFirst = options.fetchImpl === undefined;
+
+  // Stale-while-revalidate: anything usable is served immediately and the
+  // refresh runs in the background. A cold instance therefore never blocks the
+  // first page load on a slow or unavailable upstream.
+  if (serveStaleFirst && cached && cached.records.length > 0) {
+    scheduleBackgroundRefresh(group, options, cacheDir, cached, now, allowFallback);
+    return toPublicPayload(group, cached, "stale", true);
+  }
+
+  // No cache yet: seed from the snapshot shipped with the app so the first
+  // request returns promptly, then refresh in the background.
+  if (serveStaleFirst && allowFallback) {
+    const bundled = await readBundledSnapshot(group, now);
+    if (bundled) {
+      const stored = await storePayload(group, bundled, cacheDir, allowFallback);
+      scheduleBackgroundRefresh(group, options, cacheDir, stored, now, allowFallback);
+      const fresh = isFresh(stored.fetchedAt, now, maxAgeMs);
+      return toPublicPayload(group, stored, fresh ? "hit" : "stale", !fresh);
+    }
+  }
+
+  // Nothing to serve: the fetch is unavoidable.
+  return refreshGroup(group, options, cacheDir, cached, now, allowFallback);
+}
+
+function scheduleBackgroundRefresh(
+  group: CatalogDefinition,
+  options: GetGpOptions,
+  cacheDir: string,
+  cached: StoredPayload,
+  now: Date,
+  allowFallback: boolean
+) {
+  const key = cacheFileFor(group.id, cacheDir);
+  if (backgroundRefreshes.has(key)) return;
+  backgroundRefreshes.add(key);
+  void refreshGroup(group, { ...options, force: false }, cacheDir, cached, now, allowFallback)
+    .catch(() => undefined)
+    .finally(() => backgroundRefreshes.delete(key));
+}
+
+async function refreshGroup(
+  group: CatalogDefinition,
+  options: GetGpOptions,
+  cacheDir: string,
+  cached: StoredPayload | null,
+  now: Date,
+  allowFallback: boolean
+) {
+  const fetchImpl = options.fetchImpl ?? fetch;
 
   const headers = new Headers({ Accept: "application/json", "User-Agent": "3DSateliteExplorer/0.1" });
   if (cached?.fetchedAt && cached.etag) headers.set("If-None-Match", cached.etag);
@@ -418,6 +477,7 @@ async function readBundledSnapshot(group: CatalogDefinition, now: Date): Promise
     const parsed: unknown = JSON.parse(raw);
     if (!isObject(parsed) || !isOmmArray(parsed.records) || parsed.records.length === 0) return null;
     if (!isNullableDate(parsed.fetchedAt) || typeof parsed.fetchedAt !== "string") return null;
+    const fresh = isFresh(parsed.fetchedAt, now, GP_REFRESH_INTERVAL_MS);
     return {
       groupId: group.id,
       records: parsed.records,
@@ -427,7 +487,7 @@ async function readBundledSnapshot(group: CatalogDefinition, now: Date): Promise
         : latestEpoch(parsed.records),
       etag: null,
       lastModified: null,
-      error: `Using bundled snapshot from ${parsed.fetchedAt.slice(0, 10)}; live CelesTrak unavailable`,
+      error: fresh ? null : `Using bundled snapshot from ${parsed.fetchedAt.slice(0, 10)}; live CelesTrak unavailable`,
       lastAttemptAt: now.toISOString(),
       // Hold off the next upstream attempt like any other transient failure.
       nextRetryAt: new Date(now.getTime() + FAILURE_COOLDOWN_MS).toISOString(),
