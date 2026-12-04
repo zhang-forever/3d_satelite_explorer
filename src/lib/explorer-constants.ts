@@ -21,7 +21,9 @@ export const SHOW_DEBRIS_KEY = "orbital-field:show-debris";
 // they only care about the minute / few seconds respectively.
 export const TRACK_TICK_MS = 5_000;
 export const PASSES_TICK_MS = 60_000;
-export const DATA_REQUEST_TIMEOUT_MS = 30_000;
+// The server lets an upstream CelesTrak fetch run for 60 s; leave margin so
+// its timeout/error reaches the client before this request is aborted.
+export const DATA_REQUEST_TIMEOUT_MS = 75_000;
 
 /** Stable reference required as the `usePersistentState` default. */
 export const EMPTY_WATCHLIST: string[] = [];

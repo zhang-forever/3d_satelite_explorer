@@ -59,9 +59,32 @@ export function ExplorerRail({
 }: ExplorerRailProps) {
   const [tooltip, setTooltip] = useState<RailTooltip | null>(null);
   // Hover hints wait a beat so a quick click never flashes a tooltip; keyboard
-  // focus shows it immediately.
+  // focus shows it immediately and survives a stray mouse-out.
   const hoverTimer = useRef<number | undefined>(undefined);
+  const hoverTooltip = useRef<RailTooltip | null>(null);
+  const focusTooltip = useRef<RailTooltip | null>(null);
+  // Pointer-initiated focus must not flash a hint; only keyboard focus does.
+  const pointerDown = useRef(false);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+  useEffect(() => {
+    if (!tooltip) return;
+    const dismiss = () => {
+      window.clearTimeout(hoverTimer.current);
+      hoverTooltip.current = null;
+      focusTooltip.current = null;
+      setTooltip(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismiss();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", dismiss);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", dismiss);
+    };
+  }, [tooltip]);
 
   const items: RailItem[] = [
     { id: "catalogs", label: t.catalogs, hint: t.railCatalogsHint, icon: Layers },
@@ -107,19 +130,38 @@ export function ExplorerRail({
     };
   };
 
-  const showTooltip = (event: SyntheticEvent<HTMLButtonElement>, item: RailItem) => {
-    setTooltip(tooltipFor(event.currentTarget.getBoundingClientRect(), item));
-  };
+  const syncTooltip = () => setTooltip(focusTooltip.current ?? hoverTooltip.current);
 
   const scheduleTooltip = (event: SyntheticEvent<HTMLButtonElement>, item: RailItem) => {
     // Capture the rect now: currentTarget is cleared once the handler returns.
     const tooltipData = tooltipFor(event.currentTarget.getBoundingClientRect(), item);
     window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setTooltip(tooltipData), 220);
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTooltip.current = tooltipData;
+      syncTooltip();
+    }, 220);
+  };
+
+  const clearHoverTooltip = () => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTooltip.current = null;
+    syncTooltip();
+  };
+
+  const showFocusedTooltip = (event: SyntheticEvent<HTMLButtonElement>, item: RailItem) => {
+    focusTooltip.current = tooltipFor(event.currentTarget.getBoundingClientRect(), item);
+    syncTooltip();
+  };
+
+  const clearFocusedTooltip = () => {
+    focusTooltip.current = null;
+    syncTooltip();
   };
 
   const hideTooltip = () => {
     window.clearTimeout(hoverTimer.current);
+    hoverTooltip.current = null;
+    focusTooltip.current = null;
     setTooltip(null);
   };
 
@@ -131,19 +173,27 @@ export function ExplorerRail({
         className="rail-button"
         type="button"
         aria-label={item.label}
+        aria-describedby={`rail-hint-${item.id}`}
         aria-pressed={active === item.id}
         onMouseEnter={(event) => scheduleTooltip(event, item)}
-        onMouseLeave={hideTooltip}
+        onMouseLeave={clearHoverTooltip}
+        onPointerDown={() => { pointerDown.current = true; }}
         onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) showTooltip(event, item);
+          const viaPointer = pointerDown.current;
+          pointerDown.current = false;
+          if (!viaPointer) showFocusedTooltip(event, item);
         }}
-        onBlur={hideTooltip}
+        onBlur={() => {
+          pointerDown.current = false;
+          clearFocusedTooltip();
+        }}
         onClick={() => {
           hideTooltip();
           onSelect(item.id);
         }}
       >
         <Icon size={19} />
+        <span id={`rail-hint-${item.id}`} className="sr-only">{item.hint}</span>
         {item.badge ? <span className="rail-badge">{item.badge}</span> : null}
         {item.attention ? <span className="rail-dot" aria-hidden /> : null}
       </button>
@@ -167,6 +217,7 @@ export function ExplorerRail({
               className={`rail-tooltip is-${tooltip.placement}`}
               style={{ top: tooltip.top, left: tooltip.left }}
               role="tooltip"
+              aria-hidden="true"
             >
               <strong>{tooltip.label}</strong>
               <small>{tooltip.hint}</small>

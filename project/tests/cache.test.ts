@@ -450,6 +450,37 @@ describe("CelesTrak cache", () => {
     expect(second.records[0].OBJECT_NAME).toBe("FRESH UPSTREAM");
   });
 
+  it("reports a fresh bundled snapshot as stale until upstream confirms it", async () => {
+    const cacheDir = await tempCacheDir();
+    const snapshotDir = await tempCacheDir();
+    await writeFile(join(snapshotDir, `${CATALOGS[1].id}.json`), JSON.stringify({
+      records: sample,
+      fetchedAt: "2026-04-28T05:30:00.000Z",
+      sourceUpdatedAt: null
+    }));
+    vi.stubEnv("CELESTRAK_SNAPSHOT_DIR", snapshotDir);
+    const fetchImpl = vi.fn(async () => new Response("unavailable", { status: 503 }));
+    vi.stubGlobal("fetch", fetchImpl);
+    const now = new Date("2026-04-28T06:00:00.000Z");
+
+    const first = await getGpGroup(CATALOGS[1], { cacheDir, allowFallback: true, now });
+    expect(first.cacheState).toBe("stale");
+    expect(first.stale).toBe(true);
+    expect(first.error).toBeNull();
+
+    await vi.waitFor(async () => {
+      const stored = JSON.parse(await readFile(cacheFileFor(CATALOGS[1].id, cacheDir), "utf8"));
+      expect(stored.error).toContain("503");
+    });
+
+    const second = await getGpGroup(CATALOGS[1], {
+      cacheDir, allowFallback: true, now: new Date("2026-04-28T06:05:00.000Z")
+    });
+    expect(second.cacheState).toBe("stale");
+    expect(second.stale).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts a validated empty group and serves it from cache", async () => {
     const cacheDir = await tempCacheDir();
     const fetchImpl = vi.fn(async () => new Response("[]"));

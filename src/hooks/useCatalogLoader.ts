@@ -14,6 +14,21 @@ import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
 // records reach the UI without a manual reload.
 const STALE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
+function mergeCatalogSummaries(summaries: unknown): CatalogSummary[] | null {
+  if (!Array.isArray(summaries) || !summaries.every((catalog) =>
+    isApiObject(catalog) && AVAILABLE_CATALOGS.some((known) => known.id === catalog.id) &&
+    typeof catalog.cachedCount === "number" && Number.isFinite(catalog.cachedCount) &&
+    typeof catalog.stale === "boolean")) return null;
+  return fallbackCatalogs().map((known) => {
+    const summary = (summaries as CatalogSummary[]).find((catalog) => catalog.id === known.id);
+    return summary ? { ...known, cachedCount: summary.cachedCount,
+      fetchedAt: typeof summary.fetchedAt === "string" ? summary.fetchedAt : null,
+      checkedAt: typeof summary.checkedAt === "string" ? summary.checkedAt : null,
+      sourceUpdatedAt: typeof summary.sourceUpdatedAt === "string" ? summary.sourceUpdatedAt : null,
+      stale: summary.stale, error: typeof summary.error === "string" ? summary.error : null } : known;
+  });
+}
+
 /**
  * Catalog metadata plus on-demand group loading.
  *
@@ -48,19 +63,9 @@ export function useCatalogLoader() {
       .then(readApiResponse)
       .then((payload) => {
         if (!active || controller.signal.aborted) return;
-        if (!Array.isArray(payload.catalogs) || !payload.catalogs.every((catalog) =>
-          isApiObject(catalog) && AVAILABLE_CATALOGS.some((known) => known.id === catalog.id) &&
-          typeof catalog.cachedCount === "number" && Number.isFinite(catalog.cachedCount) &&
-          typeof catalog.stale === "boolean")) throw new Error("Invalid catalog response");
-        const summaries = payload.catalogs as CatalogSummary[];
-        setCatalogs(fallbackCatalogs().map((known) => {
-          const summary = summaries.find((catalog) => catalog.id === known.id);
-          return summary ? { ...known, cachedCount: summary.cachedCount,
-            fetchedAt: typeof summary.fetchedAt === "string" ? summary.fetchedAt : null,
-            checkedAt: typeof summary.checkedAt === "string" ? summary.checkedAt : null,
-            sourceUpdatedAt: typeof summary.sourceUpdatedAt === "string" ? summary.sourceUpdatedAt : null,
-            stale: summary.stale, error: typeof summary.error === "string" ? summary.error : null } : known;
-        }));
+        const merged = mergeCatalogSummaries(payload.catalogs);
+        if (!merged) throw new Error("Invalid catalog response");
+        setCatalogs(merged);
       })
       .catch((error: unknown) => {
         if (!active || (controller.signal.aborted && !timedOut)) return;
@@ -91,6 +96,18 @@ export function useCatalogLoader() {
       void loadGroup(groupId, false, true);
     }, STALE_RETRY_DELAYS_MS[attempt]);
     staleRetryTimersRef.current.set(groupId, timer);
+  };
+
+  // After an automatic reload picks up a background refresh, re-read the
+  // catalog summaries so the status panel matches the server cache.
+  const refreshCatalogSummaries = () => {
+    void fetch(catalogsDataUrl())
+      .then(readApiResponse)
+      .then((payload) => {
+        const merged = mergeCatalogSummaries(payload.catalogs);
+        if (merged) setCatalogs(merged);
+      })
+      .catch(() => undefined);
   };
 
   const loadGroup = async (groupId: string, force = false, reload = false) => {
@@ -153,7 +170,10 @@ export function useCatalogLoader() {
       // A static export cannot refresh its own snapshots; only the server path
       // has a background refresh worth polling.
       if (!IS_SNAPSHOT_MODE && payload.stale && !force) scheduleStaleRetry(groupId);
-      else clearStaleRetry(groupId);
+      else {
+        clearStaleRetry(groupId);
+        if (reload && !IS_SNAPSHOT_MODE) refreshCatalogSummaries();
+      }
     } catch (error) {
       if (!isCurrentRequest() || (controller.signal.aborted && !timedOut)) return;
       setLoadErrors((current) => ({

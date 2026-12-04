@@ -21,6 +21,8 @@ export type CachedGpPayload = {
 
 type StoredPayload = Omit<CachedGpPayload, "group" | "cacheState" | "stale"> & {
   groupId: string;
+  /** `bundled` data has never been confirmed by an upstream response. */
+  source: "live" | "bundled";
   lastAttemptAt: string | null;
   nextRetryAt: string | null;
   blockedStatus: 403 | 404 | null;
@@ -144,12 +146,14 @@ function parseStoredPayload(value: unknown, groupId: string): StoredPayload | nu
   }
   if (value.lastAttemptAt !== undefined && !isNullableDate(value.lastAttemptAt)) return null;
   if (value.nextRetryAt !== undefined && !isNullableDate(value.nextRetryAt)) return null;
+  if (value.source !== undefined && value.source !== "live" && value.source !== "bundled") return null;
   if (value.blockedStatus != null && value.blockedStatus !== 403 && value.blockedStatus !== 404) {
     return null;
   }
 
   return {
     groupId,
+    source: value.source === "bundled" ? "bundled" : "live",
     records: value.records,
     fetchedAt: value.fetchedAt as string | null,
     sourceUpdatedAt: value.sourceUpdatedAt as string | null,
@@ -319,7 +323,7 @@ function retryAfterMs(value: string | null, now: Date) {
 
 function emptySnapshot(groupId: string): StoredPayload {
   return {
-    groupId, records: [], fetchedAt: null, sourceUpdatedAt: null,
+    groupId, source: "live", records: [], fetchedAt: null, sourceUpdatedAt: null,
     etag: null, lastModified: null, error: null,
     lastAttemptAt: null, nextRetryAt: null, blockedStatus: null
   };
@@ -336,9 +340,10 @@ async function loadGpGroup(group: CatalogDefinition, options: GetGpOptions, cach
   if (cached?.blockedStatus) {
     return toPublicPayload(group, cached, cached.fetchedAt ? "stale" : "miss", true);
   }
-  // A fresh cache wins even for an explicit refresh: otherwise every click
-  // re-downloads the ~7 MB active group from CelesTrak.
-  if (cached && isFresh(cached.fetchedAt, now, maxAgeMs)) {
+  // A fresh live cache wins even for an explicit refresh: otherwise every click
+  // re-downloads the ~7 MB active group from CelesTrak. Bundled data is never
+  // treated as a hit until an upstream response confirms it.
+  if (cached && cached.source !== "bundled" && isFresh(cached.fetchedAt, now, maxAgeMs)) {
     return toPublicPayload(group, cached, "hit", false);
   }
   // An explicit refresh bypasses the failure cooldown and waits for upstream.
@@ -366,8 +371,8 @@ async function loadGpGroup(group: CatalogDefinition, options: GetGpOptions, cach
     if (bundled) {
       const stored = await storePayload(group, bundled, cacheDir, allowFallback);
       scheduleBackgroundRefresh(group, options, cacheDir, stored, now, allowFallback);
-      const fresh = isFresh(stored.fetchedAt, now, maxAgeMs);
-      return toPublicPayload(group, stored, fresh ? "hit" : "stale", !fresh);
+      // Never report a bundled snapshot as fresh data: only upstream can.
+      return toPublicPayload(group, stored, "stale", true);
     }
   }
 
@@ -413,6 +418,7 @@ async function refreshGroup(
     if (response.status === 304 && cached?.fetchedAt) {
       const refreshed = await storePayload(group, {
         ...cached, fetchedAt: now.toISOString(), lastAttemptAt: now.toISOString(),
+        source: "live",
         etag: response.headers.get("etag") ?? cached.etag,
         lastModified: response.headers.get("last-modified") ?? cached.lastModified,
         error: null, nextRetryAt: null, blockedStatus: null
@@ -435,7 +441,7 @@ async function refreshGroup(
     }
 
     const stored = await storePayload(group, {
-      groupId: group.id, records, fetchedAt: now.toISOString(), sourceUpdatedAt: latestEpoch(records),
+      groupId: group.id, source: "live", records, fetchedAt: now.toISOString(), sourceUpdatedAt: latestEpoch(records),
       etag: response.headers.get("etag"), lastModified: response.headers.get("last-modified"),
       error: null, lastAttemptAt: now.toISOString(), nextRetryAt: null, blockedStatus: null
     }, cacheDir, allowFallback);
@@ -482,6 +488,7 @@ async function readBundledSnapshot(group: CatalogDefinition, now: Date): Promise
     const fresh = isFresh(parsed.fetchedAt, now, GP_REFRESH_INTERVAL_MS);
     return {
       groupId: group.id,
+      source: "bundled",
       records: parsed.records,
       fetchedAt: parsed.fetchedAt,
       sourceUpdatedAt: typeof parsed.sourceUpdatedAt === "string"
@@ -524,7 +531,7 @@ export async function getCatalogSummaries(cacheDir?: string, allowFallback = cac
       cachedCount: cached?.records.length ?? 0,
       fetchedAt: cached?.fetchedAt ?? null,
       sourceUpdatedAt: cached?.sourceUpdatedAt ?? null,
-      stale: !isFresh(cached?.fetchedAt ?? null, new Date(), GP_REFRESH_INTERVAL_MS),
+      stale: cached?.source === "bundled" || !isFresh(cached?.fetchedAt ?? null, new Date(), GP_REFRESH_INTERVAL_MS),
       error: cached?.error ?? cacheReadErrors.get(cacheFileFor(group.id, dir)) ?? null,
       lastAttemptAt: cached?.lastAttemptAt ?? null,
       nextRetryAt: cached?.nextRetryAt ?? null,

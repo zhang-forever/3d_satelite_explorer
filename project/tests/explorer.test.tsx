@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SatelliteExplorer from "@/components/ExplorerShell";
 import { useCatalogLoader } from "@/hooks/useCatalogLoader";
@@ -181,6 +181,9 @@ describe("explorer loading and worker recovery", () => {
   });
 
   it("loads only the default catalog until another catalog is selected", async () => {
+    // The hook preloads remaining groups on idle; disable that so this test
+    // observes on-demand loading instead of racing the 500 ms fallback timer.
+    vi.stubGlobal("requestIdleCallback", vi.fn());
     const fetchMock = installFetch();
     render(<SatelliteExplorer />);
     ensureDrawer("Catalogs");
@@ -211,6 +214,23 @@ describe("explorer loading and worker recovery", () => {
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/gp?group=active")).toHaveLength(2);
     expect(result.current.loadedGroups.active?.stale).toBe(false);
     unmount();
+  });
+
+  it("keeps the rail hint for keyboard focus and dismisses it with Escape", async () => {
+    installFetch();
+    render(<SatelliteExplorer />);
+    const rail = screen.getByRole("navigation", { name: "Orbital Field" });
+    const button = within(rail).getByRole("button", { name: "Catalogs" });
+
+    act(() => { button.focus(); });
+    expect(document.querySelector(".rail-tooltip")).not.toBeNull();
+
+    // A stray mouse-out must not hide a hint that keyboard focus still owns.
+    fireEvent.mouseLeave(button);
+    expect(document.querySelector(".rail-tooltip")).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.querySelector(".rail-tooltip")).toBeNull();
   });
 
   it("deduplicates simultaneous requests before React can commit the loading state", async () => {
