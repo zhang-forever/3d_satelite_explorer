@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SatelliteExplorer from "@/components/ExplorerShell";
+import { useCatalogLoader } from "@/hooks/useCatalogLoader";
 import { CATALOGS } from "@/lib/catalogs";
 import type { OmmRecord, RendezvousScanHit } from "@/lib/orbit";
 
@@ -110,6 +111,7 @@ describe("explorer loading and worker recovery", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -186,6 +188,29 @@ describe("explorer loading and worker recovery", () => {
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/gp"))).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Stations/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/gp?group=stations", expect.anything()));
+  });
+
+  it("reloads a group after a stale response so the background refresh becomes visible", async () => {
+    vi.useFakeTimers();
+    let activeCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (url === "/api/catalogs") return jsonResponse({ catalogs: summaries });
+      const groupId = new URL(url, "http://localhost").searchParams.get("group");
+      const group = CATALOGS.find((catalog) => catalog.id === groupId);
+      const stale = groupId === "active" && ++activeCalls === 1;
+      return jsonResponse({ group, records: [record], stale });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result, unmount } = renderHook(() => useCatalogLoader());
+    await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+    expect(result.current.loadedGroups.active?.stale).toBe(true);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/gp?group=active")).toHaveLength(2);
+    expect(result.current.loadedGroups.active?.stale).toBe(false);
+    unmount();
   });
 
   it("deduplicates simultaneous requests before React can commit the loading state", async () => {

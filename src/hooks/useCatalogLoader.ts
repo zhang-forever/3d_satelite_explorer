@@ -2,12 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { AVAILABLE_CATALOGS, catalogsDataUrl, groupDataUrl } from "@/lib/dataAccess";
+import { AVAILABLE_CATALOGS, catalogsDataUrl, groupDataUrl, IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
 import type { OmmRecord } from "@/lib/orbit";
 
 import { fallbackCatalogs, isApiObject, isOmmRecord, readApiResponse } from "@/lib/explorer-api";
 import { DATA_REQUEST_TIMEOUT_MS } from "@/lib/explorer-constants";
 import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
+
+// Stale-while-revalidate replies are served from the old cache while the
+// server refreshes upstream. Re-request a group a few times so the refreshed
+// records reach the UI without a manual reload.
+const STALE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
 /**
  * Catalog metadata plus on-demand group loading.
@@ -24,6 +29,8 @@ export function useCatalogLoader() {
   const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
   const loadedGroupsRef = useRef<Record<string, LoadedGroup>>({});
   const groupRequestsRef = useRef(new Map<string, AbortController>());
+  const staleRetryTimersRef = useRef(new Map<string, number>());
+  const staleRetryCountsRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -66,9 +73,29 @@ export function useCatalogLoader() {
     };
   }, []);
 
-  const loadGroup = async (groupId: string, force = false) => {
+  const clearStaleRetry = (groupId: string) => {
+    const timer = staleRetryTimersRef.current.get(groupId);
+    if (timer !== undefined) window.clearTimeout(timer);
+    staleRetryTimersRef.current.delete(groupId);
+    staleRetryCountsRef.current.delete(groupId);
+  };
+
+  const scheduleStaleRetry = (groupId: string) => {
+    if (staleRetryTimersRef.current.has(groupId)) return;
+    const attempt = staleRetryCountsRef.current.get(groupId) ?? 0;
+    if (attempt >= STALE_RETRY_DELAYS_MS.length) return;
+    staleRetryCountsRef.current.set(groupId, attempt + 1);
+    const timer = window.setTimeout(() => {
+      staleRetryTimersRef.current.delete(groupId);
+      // A plain reload: the server answers from its refreshed cache when ready.
+      void loadGroup(groupId, false, true);
+    }, STALE_RETRY_DELAYS_MS[attempt]);
+    staleRetryTimersRef.current.set(groupId, timer);
+  };
+
+  const loadGroup = async (groupId: string, force = false, reload = false) => {
     if (groupRequestsRef.current.has(groupId)) return;
-    if (!force && loadedGroupsRef.current[groupId]) return;
+    if (!force && !reload && loadedGroupsRef.current[groupId]) return;
     const catalog = AVAILABLE_CATALOGS.find((item) => item.id === groupId);
     if (!catalog) return;
     const controller = new AbortController();
@@ -123,6 +150,10 @@ export function useCatalogLoader() {
             : catalog
         )
       );
+      // A static export cannot refresh its own snapshots; only the server path
+      // has a background refresh worth polling.
+      if (!IS_SNAPSHOT_MODE && payload.stale && !force) scheduleStaleRetry(groupId);
+      else clearStaleRetry(groupId);
     } catch (error) {
       if (!isCurrentRequest() || (controller.signal.aborted && !timedOut)) return;
       setLoadErrors((current) => ({
@@ -139,6 +170,7 @@ export function useCatalogLoader() {
   };
 
   const unloadGroup = (groupId: string) => {
+    clearStaleRetry(groupId);
     groupRequestsRef.current.get(groupId)?.abort();
     groupRequestsRef.current.delete(groupId);
     const next = { ...loadedGroupsRef.current };
@@ -197,6 +229,9 @@ export function useCatalogLoader() {
     return () => {
       cancelled = true;
     };
+    // Mount-only bootstrap: depending on loadGroup would restart the initial
+    // catalog loads on every render. Ref-based dedupe keeps it idempotent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const refreshLoaded = async () => {
@@ -218,6 +253,9 @@ export function useCatalogLoader() {
   };
 
   const unloadAllGroups = () => {
+    for (const timer of staleRetryTimersRef.current.values()) window.clearTimeout(timer);
+    staleRetryTimersRef.current.clear();
+    staleRetryCountsRef.current.clear();
     for (const controller of groupRequestsRef.current.values()) controller.abort();
     groupRequestsRef.current.clear();
     loadedGroupsRef.current = {};

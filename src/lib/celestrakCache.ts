@@ -336,11 +336,13 @@ async function loadGpGroup(group: CatalogDefinition, options: GetGpOptions, cach
   if (cached?.blockedStatus) {
     return toPublicPayload(group, cached, cached.fetchedAt ? "stale" : "miss", true);
   }
-  // An explicit refresh is the one path that must wait for the upstream.
-  if (options.force) return refreshGroup(group, options, cacheDir, cached, now, allowFallback);
+  // A fresh cache wins even for an explicit refresh: otherwise every click
+  // re-downloads the ~7 MB active group from CelesTrak.
   if (cached && isFresh(cached.fetchedAt, now, maxAgeMs)) {
     return toPublicPayload(group, cached, "hit", false);
   }
+  // An explicit refresh bypasses the failure cooldown and waits for upstream.
+  if (options.force) return refreshGroup(group, options, cacheDir, cached, now, allowFallback);
   if (cached?.nextRetryAt && Date.parse(cached.nextRetryAt) > now.getTime()) {
     return toPublicPayload(group, cached, cached.fetchedAt ? "stale" : "miss", true);
   }

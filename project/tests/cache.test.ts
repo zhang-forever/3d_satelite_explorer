@@ -41,6 +41,7 @@ afterEach(async () => {
   dirs = [];
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
@@ -86,6 +87,22 @@ describe("CelesTrak cache", () => {
     });
 
     expect(second.cacheState).toBe("hit");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves a fresh cache to an explicit refresh instead of re-downloading", async () => {
+    const cacheDir = await tempCacheDir();
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(sample)));
+    await getGpGroup(CATALOGS[1], {
+      cacheDir, fetchImpl, now: new Date("2026-04-28T06:00:00Z")
+    });
+
+    const forced = await getGpGroup(CATALOGS[1], {
+      cacheDir, fetchImpl, force: true, now: new Date("2026-04-28T06:05:00Z")
+    });
+
+    expect(forced.cacheState).toBe("hit");
+    expect(forced.records).toEqual(sample);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -399,6 +416,38 @@ describe("CelesTrak cache", () => {
     const stored = await storedGroup(cacheDir);
     expect(stored.records).toEqual(sample);
     expect(stored.nextRetryAt).toBe("2026-04-28T08:00:00.000Z");
+  });
+
+  it("serves the bundled snapshot immediately and later reads the background refresh", async () => {
+    const cacheDir = await tempCacheDir();
+    const snapshotDir = await tempCacheDir();
+    const bundled = [{ ...sample[0], OBJECT_NAME: "OLD BUNDLED" }];
+    const refreshed = [{ ...sample[0], OBJECT_NAME: "FRESH UPSTREAM", NORAD_CAT_ID: 25545 }];
+    await writeFile(join(snapshotDir, `${CATALOGS[1].id}.json`), JSON.stringify({
+      records: bundled,
+      fetchedAt: "2026-04-20T00:00:00.000Z",
+      sourceUpdatedAt: null
+    }));
+    vi.stubEnv("CELESTRAK_SNAPSHOT_DIR", snapshotDir);
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(refreshed)));
+    vi.stubGlobal("fetch", fetchImpl);
+    const now = new Date("2026-04-28T06:00:00.000Z");
+
+    const first = await getGpGroup(CATALOGS[1], { cacheDir, allowFallback: true, now });
+    expect(first.records[0].OBJECT_NAME).toBe("OLD BUNDLED");
+    expect(first.stale).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    await vi.waitFor(async () => {
+      const stored = JSON.parse(await readFile(cacheFileFor(CATALOGS[1].id, cacheDir), "utf8"));
+      expect(stored.records[0].OBJECT_NAME).toBe("FRESH UPSTREAM");
+    });
+
+    const second = await getGpGroup(CATALOGS[1], {
+      cacheDir, allowFallback: true, now: new Date("2026-04-28T06:01:00.000Z")
+    });
+    expect(second.cacheState).toBe("hit");
+    expect(second.records[0].OBJECT_NAME).toBe("FRESH UPSTREAM");
   });
 
   it("accepts a validated empty group and serves it from cache", async () => {
