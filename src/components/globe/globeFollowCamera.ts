@@ -1,0 +1,342 @@
+/**
+ * Chase camera: state, entry move, and the per-frame step that keeps the
+ * pivot and the detailed model glued to the followed object. Kept out of
+ * `GlobeScene` so the scene file only wires React to the render loop.
+ */
+import * as THREE from "three";
+
+import type { PropagatedObject } from "@/lib/orbit";
+
+import {
+  MODEL_ATTITUDE,
+  MODEL_VIEW_DISTANCE,
+  extrapolationSeconds,
+  hasVelocity,
+  resolveModelKey,
+  type InstancedIndexEntry
+} from "../GlobeObjects";
+
+/**
+ * Chase camera pitch above the orbit plane, in radians. The camera still sits
+ * behind the body along the direction of travel, but it is lifted enough to
+ * look down at the ground: at a bare tangent the coverage footprint collapses
+ * onto the horizon line and cannot be read.
+ */
+export const FOLLOW_ELEVATION = 0.7;
+
+const ENTRY_DURATION_MS = 900;
+
+export type FollowState = {
+  id: string;
+  /** Smoothed, extrapolated object position: propagation is 1 Hz, the camera is not. */
+  smooth: THREE.Vector3;
+  /** Entry move, from the current view to the chase offset. */
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  targetFrom: THREE.Vector3;
+  /** Camera up at entry, blended to the local zenith. */
+  upFrom: THREE.Vector3;
+  start: number;
+  duration: number;
+  /** Direction of travel in scene space, eased towards measured motion. */
+  forward: THREE.Vector3;
+  /** Camera offset in the local orbital frame (x normal, y zenith, z travel). */
+  local: THREE.Vector3;
+  lastSmooth: THREE.Vector3;
+  prevRight: THREE.Vector3;
+  prevUp: THREE.Vector3;
+  prevForward: THREE.Vector3;
+  chase: boolean;
+  /** Earth-fixed velocity in scene units per second, used to fill between ticks. */
+  velocity: THREE.Vector3;
+  /** Last snapshot position, to detect a fresh propagation tick. */
+  lastPoint: { x: number; y: number; z: number };
+  /** performance.now() when that snapshot arrived. */
+  snapshotAt: number;
+};
+
+export type FollowView = {
+  camera: THREE.PerspectiveCamera;
+  controls: {
+    target: THREE.Vector3;
+    minDistance: number;
+    maxDistance: number;
+  };
+  models: Record<string, THREE.Group>;
+  modelAttitudes: Partial<Record<string, THREE.Quaternion>>;
+  followLight: THREE.PointLight;
+};
+
+export type StartFollowOptions = {
+  now: number;
+  /** Measured 1 Hz motion, for mocks without an SGP4 `sceneVel`. */
+  fallbackVelocity?: THREE.Vector3;
+  track: PropagatedObject[];
+};
+
+/**
+ * Horizontal tangent at `radial` for a heading-less fallback. `(0, 0, 1)` is
+ * collinear with the radial at the poles, so pick an axis that cannot be.
+ */
+const FALLBACK_TANGENT_X = new THREE.Vector3(1, 0, 0);
+const FALLBACK_TANGENT_Z = new THREE.Vector3(0, 0, 1);
+const FALLBACK_TANGENT_Y = new THREE.Vector3(0, 1, 0);
+
+function horizontalTangent(radial: THREE.Vector3, target: THREE.Vector3) {
+  const axis = Math.abs(radial.z) > 0.9 ? FALLBACK_TANGENT_X : FALLBACK_TANGENT_Z;
+  target.crossVectors(radial, axis);
+  if (target.lengthSq() < 1e-12) target.crossVectors(radial, FALLBACK_TANGENT_Y);
+  return target.normalize();
+}
+
+/**
+ * The SGP4 ECF velocity is authoritative. Older fixtures omit it, so the caller
+ * can hand over the measured 1 Hz position delta or the track tangent instead.
+ */
+function resolveVelocity(
+  entry: InstancedIndexEntry,
+  fallback: THREE.Vector3 | undefined,
+  track: PropagatedObject[]
+): THREE.Vector3 {
+  const sceneVel = entry.object.sceneVel;
+  if (hasVelocity(sceneVel)) return new THREE.Vector3(sceneVel!.x, sceneVel!.y, sceneVel!.z);
+  if (hasVelocity(fallback)) return fallback!.clone();
+  if (track.length > 2 && track[0].id === entry.object.id) {
+    const a = track[0].scene;
+    const b = track[1].scene;
+    const tangent = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (hasVelocity(tangent)) return tangent;
+  }
+  return new THREE.Vector3();
+}
+
+/** Build the chase state; returns null if the object has no usable position. */
+export function startFollow(
+  entry: InstancedIndexEntry,
+  view: FollowView,
+  options: StartFollowOptions
+): FollowState | null {
+  const point = entry.object.scene;
+  const position = new THREE.Vector3(point.x, point.y, point.z);
+  if (position.lengthSq() < 1e-9) return null;
+
+  const radial = position.clone().normalize();
+  const velocity = resolveVelocity(entry, options.fallbackVelocity, options.track);
+
+  const forward = new THREE.Vector3();
+  if (hasVelocity(velocity)) {
+    forward.copy(velocity).normalize();
+  } else {
+    horizontalTangent(radial, forward);
+  }
+  // Chase in the local horizontal plane: strip any climb/sink component.
+  forward.addScaledVector(radial, -forward.dot(radial));
+  if (forward.lengthSq() < 1e-12) horizontalTangent(radial, forward);
+  forward.normalize();
+  const right = new THREE.Vector3().crossVectors(radial, forward).normalize();
+
+  const modelKey = resolveModelKey(entry.object);
+  for (const model of Object.values(view.models)) model.visible = false;
+  view.models[modelKey].visible = true;
+
+  const distance = MODEL_VIEW_DISTANCE[modelKey] ?? MODEL_VIEW_DISTANCE.payload;
+  const chaseOffset = new THREE.Vector3()
+    .addScaledVector(forward, -Math.cos(FOLLOW_ELEVATION) * distance)
+    .addScaledVector(radial, Math.sin(FOLLOW_ELEVATION) * distance);
+
+  view.followLight.visible = true;
+  view.controls.minDistance = 0.05;
+  view.controls.maxDistance = Math.max(0.6, distance * 3);
+
+  return {
+    id: entry.object.id,
+    smooth: position.clone(),
+    from: view.camera.position.clone(),
+    to: position.clone().add(chaseOffset),
+    targetFrom: view.controls.target.clone(),
+    upFrom: view.camera.up.clone(),
+    start: options.now,
+    duration: ENTRY_DURATION_MS,
+    forward,
+    local: new THREE.Vector3(
+      chaseOffset.dot(right),
+      chaseOffset.dot(radial),
+      chaseOffset.dot(forward)
+    ),
+    lastSmooth: position.clone(),
+    prevRight: right.clone(),
+    prevUp: radial.clone(),
+    prevForward: forward.clone(),
+    chase: false,
+    // Position fill uses only the authoritative ECF velocity. The fallback
+    // above is a heading hint measured per tick, not a per-second rate.
+    velocity: hasVelocity(entry.object.sceneVel)
+      ? new THREE.Vector3(
+          entry.object.sceneVel!.x,
+          entry.object.sceneVel!.y,
+          entry.object.sceneVel!.z
+        )
+      : new THREE.Vector3(),
+    lastPoint: { x: point.x, y: point.y, z: point.z },
+    snapshotAt: options.now
+  };
+}
+
+/** Return the camera, models and fill light to the globe overview. */
+export function stopFollowView(view: FollowView) {
+  view.camera.up.set(0, 1, 0);
+  for (const model of Object.values(view.models)) model.visible = false;
+  view.followLight.visible = false;
+  view.controls.minDistance = 1.55;
+  view.controls.maxDistance = 14;
+}
+
+// Scratch vectors: the step runs synchronously, so one set serves every scene.
+const followPosition = new THREE.Vector3();
+const followDelta = new THREE.Vector3();
+const followRadial = new THREE.Vector3();
+const followForward = new THREE.Vector3();
+const followDesired = new THREE.Vector3();
+const followRight = new THREE.Vector3();
+const followBasis = new THREE.Matrix4();
+
+export type StepFollowOptions = {
+  now: number;
+  dt: number;
+  timeScale: number;
+  fallbackVelocity?: THREE.Vector3;
+};
+
+/**
+ * One frame of chase-camera motion. The pivot is extrapolated at 60 FPS from
+ * the latest snapshot (`pos + vel * dt`) and eased, so a 1 Hz propagation tick
+ * reads as a continuous glide.
+ */
+export function stepFollowCamera(
+  state: FollowState,
+  entry: InstancedIndexEntry,
+  view: FollowView,
+  options: StepFollowOptions
+) {
+  const { camera, controls } = view;
+  const point = entry.object.scene;
+
+  // A new propagation snapshot resets the extrapolation clock.
+  if (
+    point.x !== state.lastPoint.x ||
+    point.y !== state.lastPoint.y ||
+    point.z !== state.lastPoint.z
+  ) {
+    state.lastPoint = { x: point.x, y: point.y, z: point.z };
+    state.snapshotAt = options.now;
+  }
+  const authoritative = hasVelocity(entry.object.sceneVel);
+  if (authoritative) {
+    state.velocity.set(entry.object.sceneVel!.x, entry.object.sceneVel!.y, entry.object.sceneVel!.z);
+  } else {
+    // Never treat the measured per-tick delta as a per-second rate.
+    state.velocity.set(0, 0, 0);
+  }
+
+  const dtSim = extrapolationSeconds((options.now - state.snapshotAt) / 1000, options.timeScale);
+  followPosition.set(point.x, point.y, point.z).addScaledVector(state.velocity, dtSim);
+  state.smooth.lerp(followPosition, 1 - Math.exp(-options.dt * 10));
+
+  // Local basis: +X orbit normal, +Y local zenith, +Z the direction of travel.
+  followRadial.copy(state.smooth).normalize();
+  const fallback = options.fallbackVelocity;
+  if (authoritative) {
+    // Authoritative velocity already carries the true travel direction.
+    followDesired.copy(state.velocity).normalize();
+  } else if (hasVelocity(fallback)) {
+    followDesired.set(fallback!.x, fallback!.y, fallback!.z).normalize();
+    // A measured position delta is an unsigned tangent; keep the heading
+    // continuous across ticks instead of flipping the camera 180 degrees.
+    if (followDesired.dot(state.forward) < 0) followDesired.negate();
+  }
+  if (authoritative || hasVelocity(fallback)) {
+    followForward.copy(state.forward).lerp(followDesired, 1 - Math.exp(-options.dt * 6));
+    if (followForward.lengthSq() < 1e-10) followForward.copy(followDesired);
+  } else {
+    followForward.copy(state.forward);
+  }
+  // Keep the heading tangential to the local horizon.
+  followForward.addScaledVector(followRadial, -followForward.dot(followRadial));
+  if (followForward.lengthSq() < 1e-10) horizontalTangent(followRadial, followForward);
+  followForward.normalize();
+  state.forward.copy(followForward);
+  followRight.crossVectors(followRadial, followForward).normalize();
+
+  if (state.start > 0) {
+    const t = Math.min(1, (options.now - state.start) / state.duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(state.from, state.to, eased);
+    controls.target.lerpVectors(state.targetFrom, state.smooth, eased);
+    camera.up.lerpVectors(state.upFrom, followRadial, eased).normalize();
+    if (t >= 1) {
+      state.start = 0;
+      state.chase = true;
+      state.lastSmooth.copy(state.smooth);
+      state.prevRight.copy(followRight);
+      state.prevUp.copy(followRadial);
+      state.prevForward.copy(followForward);
+    }
+  } else {
+    if (!state.chase) {
+      // The entry move was interrupted by a drag: adopt the current camera
+      // position as the local offset so there is no jump.
+      state.chase = true;
+      state.lastSmooth.copy(state.smooth);
+      state.prevRight.copy(followRight);
+      state.prevUp.copy(followRadial);
+      state.prevForward.copy(followForward);
+    }
+    // Carry the user's orbit/zoom offset across the rotating basis, then
+    // rebuild the world position for the new frame.
+    followDelta.copy(camera.position).sub(state.lastSmooth);
+    state.local.set(
+      followDelta.dot(state.prevRight),
+      followDelta.dot(state.prevUp),
+      followDelta.dot(state.prevForward)
+    );
+    camera.position
+      .copy(state.smooth)
+      .addScaledVector(followRight, state.local.x)
+      .addScaledVector(followRadial, state.local.y)
+      .addScaledVector(followForward, state.local.z);
+    controls.target.copy(state.smooth);
+    camera.up.copy(followRadial);
+    state.lastSmooth.copy(state.smooth);
+    state.prevRight.copy(followRight);
+    state.prevUp.copy(followRadial);
+    state.prevForward.copy(followForward);
+  }
+
+  // Orient the body: +Y is the local zenith, +Z the direction of travel.
+  followBasis.makeBasis(followRight, followRadial, followForward);
+  const modelKey = resolveModelKey(entry.object);
+  const model = view.models[modelKey] ?? view.models.payload;
+  model.position.copy(state.smooth);
+  model.quaternion.setFromRotationMatrix(followBasis);
+  const attitude = view.modelAttitudes[modelKey];
+  if (attitude) model.quaternion.multiply(attitude);
+
+  // Orbiting the pivot must not sink the camera below the surface.
+  const radius = camera.position.length();
+  if (radius < 1.05) camera.position.multiplyScalar(1.05 / radius);
+  // Sit the fill light up and to one side so the body gets a modelled highlight.
+  view.followLight.position
+    .copy(camera.position)
+    .addScaledVector(followRadial, 0.16)
+    .addScaledVector(followRight, 0.07);
+}
+
+/** Reusable attitude quaternions for the chase models. */
+export function createModelAttitudes() {
+  return Object.fromEntries(
+    Object.entries(MODEL_ATTITUDE).map(([type, angles]) => [
+      type,
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(angles![0], angles![1], angles![2]))
+    ])
+  ) as Partial<Record<string, THREE.Quaternion>>;
+}

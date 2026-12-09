@@ -70,19 +70,31 @@ describe("orbital input and encounter regressions", () => {
   });
 
   it("shares refined primary states across secondary candidates", () => {
-    vi.mocked(propagate).mockClear();
     const start = new Date(Date.parse(`${primary.EPOCH}Z`) - 150_000);
     const secondary = { ...primary, NORAD_CAT_ID: 99999, INCLINATION: 70 };
-    const hits = scanRendezvous(primary, [
+    const options = {
+      windowHours: 1 / 6, stepMinutes: 5, refinementSeconds: 30, hitMaxDistanceKm: 10
+    };
+    const primarySatnum = String(primary.NORAD_CAT_ID);
+    const primaryCalls = () =>
+      vi.mocked(propagate).mock.calls.filter(([satrec]) => satrec.satnum === primarySatnum).length;
+
+    vi.mocked(propagate).mockClear();
+    const single = scanRendezvous(primary, [{ groupId: "test", record: secondary }], start, options);
+    const singleCalls = primaryCalls();
+
+    vi.mocked(propagate).mockClear();
+    const pair = scanRendezvous(primary, [
       { groupId: "test", record: secondary },
       { groupId: "test", record: { ...secondary, NORAD_CAT_ID: 99998 } }
-    ], start, { windowHours: 1 / 6, stepMinutes: 5, refinementSeconds: 30, hitMaxDistanceKm: 10 });
-    expect(hits).toHaveLength(2);
-    const refinedAt = start.getTime() + 150_000;
-    const primaryCalls = vi.mocked(propagate).mock.calls.filter(([satrec, at]) =>
-      satrec.satnum === String(primary.NORAD_CAT_ID) &&
-      at instanceof Date && at.getTime() === refinedAt);
-    expect(primaryCalls).toHaveLength(1);
+    ], start, options);
+    const pairCalls = primaryCalls();
+
+    expect(single).toHaveLength(1);
+    expect(pair).toHaveLength(2);
+    // Both candidates walk the same brackets, so every refined primary state
+    // is computed once and reused instead of once per candidate.
+    expect(pairCalls).toBe(singleCalls);
   });
 
   it.each([30, 37])("keeps cached deep-space results independent of candidate order at %i s", (refinementSeconds) => {

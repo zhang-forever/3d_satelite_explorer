@@ -15,6 +15,7 @@ export const RIGHT_RAIL_KEY = "orbital-field:right-rail";
 export const AUTO_ROTATE_KEY = "orbital-field:auto-rotate";
 export const CLASS_FILTER_KEY = "orbital-field:class-filter";
 export const SHOW_DEBRIS_KEY = "orbital-field:show-debris";
+export const COLOR_MODE_KEY = "orbital-field:color-mode";
 
 // Derived-work cadence. The scene clock ticks at 1 Hz, but neither the full
 // 48 h pass list nor a freshly sampled orbit needs recomputing that often —

@@ -510,15 +510,18 @@ async function readBundledSnapshot(group: CatalogDefinition, now: Date): Promise
 export async function getGpGroup(group: CatalogDefinition, options: GetGpOptions = {}): Promise<CachedGpPayload> {
   const cacheDir = options.cacheDir ?? getCacheDirectory();
   const key = cacheFileFor(group.id, cacheDir);
-  const pending = inFlight.get(key);
+  // A forced refresh must not inherit a slower non-forced request's result:
+  // otherwise an explicit retry silently waits on the automatic path.
+  const flightKey = options.force ? `${key}:force` : key;
+  const pending = inFlight.get(flightKey);
   if (pending) return pending;
 
   const request = loadGpGroup(group, options, cacheDir);
-  inFlight.set(key, request);
+  inFlight.set(flightKey, request);
   try {
     return await request;
   } finally {
-    if (inFlight.get(key) === request) inFlight.delete(key);
+    if (inFlight.get(flightKey) === request) inFlight.delete(flightKey);
   }
 }
 

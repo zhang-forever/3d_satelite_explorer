@@ -10,8 +10,11 @@ import {
   RotateCw
 } from "lucide-react";
 
+import clsx from "clsx";
+
 import { IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
 import type { Copy, Locale } from "@/lib/i18n";
+import type { ColorMode } from "@/lib/orbit";
 
 type ToolRowProps = {
   icon: ComponentType<{ size?: number }>;
@@ -30,9 +33,18 @@ function ToolRow({ icon: Icon, label, state, onClick }: ToolRowProps) {
   );
 }
 
+const COLOR_MODE_OPTIONS: Array<{ mode: ColorMode; label: keyof Copy }> = [
+  { mode: "group", label: "colorByGroup" },
+  { mode: "class", label: "colorByClass" },
+  { mode: "altitude", label: "colorByAltitude" },
+  { mode: "shadow", label: "colorByShadow" }
+];
+
 type ExplorerToolsProps = {
   t: Copy;
   locale: Locale;
+  colorMode?: ColorMode;
+  onColorModeChange?: (mode: ColorMode) => void;
   autoRotate: boolean;
   onRefresh: () => void;
   onScreenshot: () => void;
@@ -45,6 +57,8 @@ type ExplorerToolsProps = {
 export function ExplorerTools({
   t,
   locale,
+  colorMode = "group",
+  onColorModeChange,
   autoRotate,
   onRefresh,
   onScreenshot,
@@ -55,6 +69,22 @@ export function ExplorerTools({
 }: ExplorerToolsProps) {
   return (
     <div className="tool-list">
+      <div className="tool-color-modes">
+        <span className="tool-color-label">{t.colorMode}</span>
+        <div className="segmented" role="group" aria-label={t.colorMode}>
+          {COLOR_MODE_OPTIONS.map(({ mode, label }) => (
+            <button
+              key={mode}
+              type="button"
+              className={clsx(colorMode === mode && "active")}
+              aria-pressed={colorMode === mode}
+              onClick={() => onColorModeChange?.(mode)}
+            >
+              {t[label]}
+            </button>
+          ))}
+        </div>
+      </div>
       <ToolRow
         icon={RefreshCw}
         label={IS_SNAPSHOT_MODE ? t.refreshSnapshot : t.refresh}

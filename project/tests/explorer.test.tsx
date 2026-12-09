@@ -57,6 +57,9 @@ function installFetch(gpRequest?: (signal: AbortSignal) => Promise<Response>) {
 }
 
 async function startScan() {
+  // The sweep is gated on the Rendezvous page, so the drawer must be open
+  // before the scan worker can be spawned.
+  ensureDrawer("Orbit analysis");
   await waitFor(() => expect(MockWorker.instances[0].messages.filter((message) =>
     message.type === "setRecords").at(-1)?.records).toHaveLength(1));
   const worker = MockWorker.instances[0];
@@ -98,6 +101,14 @@ async function loadTwoCatalogs(shared = false) {
   fireEvent.click(screen.getByRole("button", { name: /Stations/ }));
   await waitFor(() => expect(screen.getByRole("button", { name: /Stations/ })).toHaveClass("active"));
   const worker = MockWorker.instances[0];
+  // The snapshot must answer the newest record set: the worker tags every tick
+  // with the version it was propagated against, so wait for a tick that knows
+  // about the just-loaded catalog before delivering.
+  await waitFor(() => {
+    const lastRecords = worker.messages.filter((message) => message.type === "setRecords").at(-1)!;
+    const lastTick = worker.messages.filter((message) => message.type === "propagate").at(-1)!;
+    expect(lastTick.version).toBe(lastRecords.version);
+  }, { timeout: 3_000 });
   act(() => worker.deliver(snapshot(worker, shared ? 1 : 2)));
   return worker;
 }
@@ -108,6 +119,8 @@ describe("explorer loading and worker recovery", () => {
     window.localStorage.setItem("orbital-field:locale", JSON.stringify("en"));
     MockWorker.instances = [];
     vi.stubGlobal("Worker", MockWorker);
+    // Never let idle background preloading race an explicit catalog click.
+    vi.stubGlobal("requestIdleCallback", vi.fn());
   });
   afterEach(() => {
     cleanup();
@@ -216,6 +229,46 @@ describe("explorer loading and worker recovery", () => {
     unmount();
   });
 
+  it("does not reload queued groups when everything is unloaded mid-preload", async () => {
+    const requested: string[] = [];
+    const resolvers: Array<() => void> = [];
+    const fetchMock = vi.fn((url: string) => {
+      if (url === "/api/catalogs") return jsonResponse({ catalogs: summaries });
+      const groupId = new URL(url, "http://localhost").searchParams.get("group")!;
+      requested.push(groupId);
+      return new Promise<Response>((resolve) => {
+        resolvers.push(() =>
+          resolve(new Response(JSON.stringify({
+            group: CATALOGS.find((catalog) => catalog.id === groupId),
+            records: [record],
+            stale: false
+          })))
+        );
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    // Run the background preload immediately instead of on a real idle tick.
+    vi.stubGlobal("requestIdleCallback", (callback: IdleRequestCallback) => {
+      callback({ didTimeout: false, timeRemaining: () => 0 });
+      return 1;
+    });
+
+    const { result, unmount } = renderHook(() => useCatalogLoader());
+    await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+    const started = requested.length;
+    expect(started).toBeGreaterThan(1);
+
+    act(() => result.current.unloadAllGroups());
+    await act(async () => {
+      for (const resolve of resolvers) resolve();
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+
+    // Every queued catalog was marked unloaded: the pump must not start it.
+    expect(requested).toHaveLength(started);
+    unmount();
+  });
+
   it("keeps the rail hint for keyboard focus and dismisses it with Escape", async () => {
     installFetch();
     render(<SatelliteExplorer />);
@@ -288,6 +341,37 @@ describe("explorer loading and worker recovery", () => {
     await screen.findAllByRole("alert");
     expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("Received data was invalid"))).toBe(true);
     expect(document.querySelectorAll(".catalog-item")).toHaveLength(CATALOGS.length);
+  });
+
+  it("does not spawn a scan worker until the Rendezvous page is opened", async () => {
+    installFetch();
+    render(<SatelliteExplorer />);
+    const worker = MockWorker.instances[0];
+    await waitFor(() => expect(worker.messages.filter((message) =>
+      message.type === "setRecords").at(-1)?.records).toHaveLength(1));
+    const tick = worker.messages.filter((message) => message.type === "propagate").at(-1)!;
+    act(() => worker.deliver({ type: "propagated", requestId: tick.requestId, version: tick.version,
+      atMs: tick.atMs, scene: new Float32Array([1.1, 0, 0]), ecf: new Float32Array([7000, 0, 0]),
+      geo: new Float32Array([0, 0, 420]), speed: new Float32Array([7.6]), flags: new Uint8Array([1]) }));
+    // Selection now exists, but the open page is Catalogs.
+    expect(screen.getByRole("button", { name: "Catalogs" })).toHaveAttribute("aria-pressed", "true");
+    expect(MockWorker.instances).toHaveLength(1);
+    expect(worker.messages.some((message) => message.type === "scanRendezvous")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Orbit analysis" }));
+    await waitFor(() => expect(MockWorker.instances).toHaveLength(2));
+    expect(MockWorker.instances[1].messages.some((message) => message.type === "scanRendezvous")).toBe(true);
+  });
+
+  it("keeps the S shortcut useful by opening the Rendezvous page", async () => {
+    installFetch();
+    render(<SatelliteExplorer />);
+    await startScan();
+    fireEvent.click(screen.getByRole("button", { name: "Catalogs" }));
+    expect(screen.getByRole("button", { name: "Catalogs" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(window, { key: "s" });
+    expect(screen.getByRole("button", { name: "Orbit analysis" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Rendezvous" })).toHaveClass("active");
   });
 
   it("terminates an obsolete scan and ignores its results after the window changes", async () => {

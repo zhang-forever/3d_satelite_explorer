@@ -94,3 +94,74 @@
   text-align: right;
 }
 
+
+/* ---- Selected-object badges & Keplerian elements ---- */
+.selected-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  line-height: 1.7;
+}
+
+.status-pill.sunlit {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fbbf24;
+}
+
+.status-pill.eclipsed {
+  border-color: rgba(100, 116, 139, 0.5);
+  background: rgba(100, 116, 139, 0.16);
+  color: #94a3b8;
+}
+
+.status-pill.regime {
+  border-color: rgba(103, 232, 249, 0.35);
+  background: rgba(8, 145, 178, 0.14);
+  color: var(--cyan);
+  font-family: var(--mono);
+}
+
+.elements-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.elements-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ---- Rendezvous hit actions ---- */
+.hit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.hit-actions .mini-button {
+  min-height: 26px;
+}
+
+.hit-actions .mini-button[aria-pressed="true"] {
+  border-color: rgba(244, 114, 182, 0.55);
+  color: #f472b6;
+}

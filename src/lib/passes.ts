@@ -6,7 +6,7 @@ import {
   propagate,
   radiansToDegrees
 } from "satellite.js";
-import { createSatrec } from "./orbit-elements";
+import { createSatrec, orbitalPeriodMinutes } from "./orbit-elements";
 import type { OmmRecord } from "./orbit-types";
 
 export type ObserverLocation = {
@@ -59,12 +59,12 @@ function lookAngles(
 function refinePeak(
   satrec: ReturnType<typeof createSatrec>,
   observer: { latitude: number; longitude: number; height: number },
-  before: Sample,
   middle: Sample,
-  after: Sample
+  loMs: number,
+  hiMs: number
 ): Sample {
-  let lo = before.at.getTime();
-  let hi = after.at.getTime();
+  let lo = loMs;
+  let hi = hiMs;
   let best = middle;
   for (let i = 0; i < 12; i += 1) {
     const m1 = lo + (hi - lo) / 3;
@@ -114,7 +114,13 @@ export function predictPasses(
   options: PassPredictionOptions = {}
 ): PassWindow[] {
   const windowHours = options.windowHours ?? 48;
-  const stepSeconds = Math.max(10, options.stepSeconds ?? 60);
+  // A LEO pass can be under a minute; a 60 s grid steps right over it. Deep
+  // space passes last hours, where a 20 s grid would just burn CPU.
+  const defaultStepSeconds = orbitalPeriodMinutes(record) < 130 ? 20 : 60;
+  const stepSeconds =
+    options.stepSeconds === undefined
+      ? defaultStepSeconds
+      : Math.max(10, options.stepSeconds);
   const minElevationDeg = options.minElevationDeg ?? 10;
   const maxResults = options.maxResults ?? 8;
 
@@ -143,6 +149,10 @@ export function predictPasses(
   for (let atMs = start.getTime() + stepMs; atMs <= endMs; atMs += stepMs) {
     const sample = lookAngles(satrec, observerRad, new Date(atMs));
     if (!sample || !prev) {
+      // A propagation hole breaks the arc: never stitch the samples on either
+      // side into one pass.
+      pendingStart = null;
+      pendingPeak = null;
       prev = sample;
       continue;
     }
@@ -164,7 +174,13 @@ export function predictPasses(
         prev,
         minElevationDeg
       );
-      const peak = refinePeak(satrec, observerRad, pendingStart, pendingPeak, endSample);
+      const peak = refinePeak(
+        satrec,
+        observerRad,
+        pendingPeak,
+        Math.max(pendingStart.at.getTime(), pendingPeak.at.getTime() - stepMs),
+        Math.min(endSample.at.getTime(), pendingPeak.at.getTime() + stepMs)
+      );
       passes.push({
         startAt: pendingStart.at.toISOString(),
         peakAt: peak.at.toISOString(),
@@ -183,6 +199,36 @@ export function predictPasses(
       if (passes.length >= maxResults) break;
     }
     prev = sample;
+  }
+
+  // A pass still in progress at the window edge is real: report it truncated
+  // at the last sample instead of silently dropping it.
+  if (
+    pendingStart &&
+    pendingPeak &&
+    prev &&
+    passes.length < maxResults &&
+    prev.at.getTime() > pendingStart.at.getTime()
+  ) {
+    const peak = refinePeak(
+      satrec,
+      observerRad,
+      pendingPeak,
+      Math.max(pendingStart.at.getTime(), pendingPeak.at.getTime() - stepMs),
+      // The window may end long after the last coarse peak; keep the search
+      // bracket within one step so the truncated pass cannot invent a later peak.
+      Math.min(prev.at.getTime(), pendingPeak.at.getTime() + stepMs)
+    );
+    passes.push({
+      startAt: pendingStart.at.toISOString(),
+      peakAt: peak.at.toISOString(),
+      endAt: prev.at.toISOString(),
+      durationSec: Math.max(0, Math.round((prev.at.getTime() - pendingStart.at.getTime()) / 1000)),
+      peakElevationDeg: peak.elevationDeg,
+      startAzimuthDeg: pendingStart.azimuthDeg,
+      endAzimuthDeg: prev.azimuthDeg,
+      peakAzimuthDeg: peak.azimuthDeg
+    });
   }
 
   return passes;

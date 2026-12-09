@@ -19,6 +19,26 @@ export type OmmRecord = {
   MEAN_MOTION_DDOT?: number | string;
 };
 
+/** How the globe paints the object cloud. */
+export type ColorMode = "group" | "class" | "altitude" | "shadow";
+
+export type OrbitRegime = "LEO" | "MEO" | "GEO" | "HEO";
+
+/** Classical element summary used by the selected-object inspector. */
+export type KeplerianSummary = {
+  regime: OrbitRegime;
+  periodMinutes: number;
+  apogeeKm: number;
+  perigeeKm: number;
+  inclinationDeg: number;
+  eccentricity: number;
+  raanDeg: number;
+  argOfPericenterDeg: number;
+  meanAnomalyDeg: number;
+  meanMotion: number;
+  bstar: number | null;
+};
+
 export type PropagatedObject = {
   id: string;
   name: string;
@@ -31,6 +51,8 @@ export type PropagatedObject = {
   speedKmS: number;
   positionKm: { x: number; y: number; z: number };
   scene: { x: number; y: number; z: number };
+  /** Earth-fixed velocity in the scene basis (Earth radii per second). */
+  sceneVel?: { x: number; y: number; z: number };
   error: string | null;
   objectType: ObjectClass;
   groupId: string;

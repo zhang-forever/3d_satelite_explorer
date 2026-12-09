@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 
@@ -9,7 +9,9 @@ import type { CatalogDefinition } from "@/lib/catalogs";
 import { AVAILABLE_CATALOGS, IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
 import {
   dedupeByNorad,
+  keplerianSummary,
   objectClass,
+  type ColorMode,
   type OmmRecord,
   type PropagatedObject,
   quantizeDown,
@@ -33,6 +35,7 @@ import {
   AUTO_ROTATE_KEY,
   CATALOG_SHORTCUT_KEYS,
   CLASS_FILTER_KEY,
+  COLOR_MODE_KEY,
   DRAWER_KEY,
   EMPTY_WATCHLIST,
   LOCALE_KEY,
@@ -135,8 +138,12 @@ export default function ExplorerShell() {
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [watchlist, setWatchlist] = usePersistentState<string[]>(WATCHLIST_KEY, EMPTY_WATCHLIST);
+  const [colorMode, setColorMode] = usePersistentState<ColorMode>(COLOR_MODE_KEY, "group");
+  const [compareNoradId, setCompareNoradId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const globeRef = useRef<GlobeSceneHandle>(null);
+  /** Camera focus requested by "Jump to TCA", applied after the next snapshot. */
+  const pendingFocusRef = useRef<{ id: string; afterSnapshotPerfMs: number } | null>(null);
   // Scans run on their own worker: a 16k-object close-approach sweep takes
   // seconds, and sharing a thread with propagation would freeze the globe.
   const scanWorkerRef = useRef<Worker | null>(null);
@@ -193,7 +200,9 @@ export default function ExplorerShell() {
     let last = performance.now();
     const interval = window.setInterval(() => {
       const now = performance.now();
-      const elapsed = now - last;
+      // A backgrounded tab or a laptop waking from sleep must not fast-forward
+      // the scene days out of SGP4 validity: clamp the tick to a sane maximum.
+      const elapsed = Math.min(Math.max(now - last, 0), 2500);
       last = now;
       setSceneTime((current) => new Date(current.getTime() + elapsed * SPEEDS[speedIndex]));
     }, 1000);
@@ -239,7 +248,8 @@ export default function ExplorerShell() {
     propagationError,
     retryPropagation,
     workerNonce,
-    recordsVersionRef
+    recordsVersionRef,
+    snapshotPerfMs
   } = usePropagationWorker(indexedRecords, recordMeta, sceneTime);
 
   const debrisGroupIds = useMemo(() => {
@@ -328,14 +338,16 @@ export default function ExplorerShell() {
     [propagated, selectedId]
   );
 
+  const watchlistSet = useMemo(() => new Set(watchlist), [watchlist]);
+
   const watchlistObjects = useMemo(() => {
     if (!watchlist.length) return [];
     const map = new Map<string, PropagatedObject>();
     for (const obj of loadedObjects) {
-      if (watchlist.includes(obj.id)) map.set(obj.id, obj);
+      if (watchlistSet.has(obj.id)) map.set(obj.id, obj);
     }
     return watchlist.map((id) => map.get(id) ?? null);
-  }, [watchlist, loadedObjects]);
+  }, [watchlist, watchlistSet, loadedObjects]);
 
   // Anchors snapped to a fixed grid: the expensive kinematics below only
   // recompute when the grid step is crossed, not on every 1 Hz clock tick.
@@ -346,6 +358,26 @@ export default function ExplorerShell() {
     if (!selectedRecord) return [];
     return sampleOrbitTrack(selectedRecord.record, new Date(trackAnchorMs), selectedRecord.groupId);
   }, [selectedRecord, trackAnchorMs]);
+
+  const selectedKeplerian = useMemo(
+    () => (selectedRecord ? keplerianSummary(selectedRecord.record) : null),
+    [selectedRecord]
+  );
+
+  const compareRecord = compareNoradId ? recordByNorad.get(compareNoradId) ?? null : null;
+  const secondaryTrack = useMemo(() => {
+    if (!compareRecord) return [];
+    return sampleOrbitTrack(compareRecord.record, new Date(trackAnchorMs), compareRecord.groupId);
+  }, [compareRecord, trackAnchorMs]);
+
+  // A comparison only makes sense for the object currently under inspection.
+  useEffect(() => {
+    setCompareNoradId(null);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (compareNoradId && !recordByNorad.has(compareNoradId)) setCompareNoradId(null);
+  }, [compareNoradId, recordByNorad]);
 
   const passesVisible = activeDrawer === "analysis" && analysisTab === "passes";
   const passes = useMemo(() => {
@@ -381,18 +413,24 @@ export default function ExplorerShell() {
     );
   };
 
+  const rendezvousVisible = activeDrawer === "analysis" && analysisTab === "rendezvous";
+
   // The sweep is anchored to the scene time captured when it starts, so it is
   // driven by the selection / settings / explicit re-scan — never by the clock.
+  // It is also gated on the Rendezvous tab: a cold start must not spin up a
+  // scan worker (and its CPU) for a page nobody is looking at.
   useEffect(() => {
     const requestId = ++scanRequestIdRef.current;
-    setRendezvousHits([]);
-    setScanError(null);
-    if (!selectedRecord) {
+    if (!rendezvousVisible || !selectedRecord) {
+      scanWorkerRef.current?.terminate();
+      scanWorkerRef.current = null;
       setRendezvousScanning(false);
       setScanProgress(0);
       setScanAnchor(null);
       return;
     }
+    setRendezvousHits([]);
+    setScanError(null);
     // A synchronous scan cannot process cancellation messages. Replacing its
     // worker cancels obsolete work immediately instead of queuing more scans.
     let worker: Worker;
@@ -460,6 +498,7 @@ export default function ExplorerShell() {
   }, [
     indexedRecords,
     rendezvousMaxMissKm,
+    rendezvousVisible,
     rendezvousWindowHours,
     scanNonce,
     selectedRecord,
@@ -497,14 +536,69 @@ export default function ExplorerShell() {
 
   const rescanRendezvous = () => setScanNonce((value) => value + 1);
 
+  const handleSelectAndFocus = (id: string) => {
+    setSelectedId(id);
+    globeRef.current?.focus(id);
+  };
+
+  const handleToggleCompare = (noradId: string) =>
+    setCompareNoradId((current) => (current === noradId ? null : noradId));
+
+  const handleJumpToTca = (hit: RendezvousScanHit) => {
+    const tcaMs = Date.parse(hit.closestAt);
+    if (!Number.isFinite(tcaMs)) return;
+    setIsPlaying(false);
+    setSceneTime(new Date(tcaMs));
+    setCompareNoradId(hit.noradId);
+    // The worker is still propagating the new scene time; focusing now would
+    // fly the camera to the satellite's previous position. Wait for the next
+    // snapshot instead (see the effect below).
+    pendingFocusRef.current = selectedId
+      ? { id: selectedId, afterSnapshotPerfMs: snapshotPerfMs }
+      : null;
+  };
+
+  // Focus the satellite once the worker has propagated the TCA instant.
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    if (snapshotPerfMs === pending.afterSnapshotPerfMs) return;
+    pendingFocusRef.current = null;
+    if (!selectedId || !recordByNorad.has(pending.id)) return;
+    globeRef.current?.focus(pending.id);
+  }, [snapshotPerfMs, selectedId, recordByNorad]);
+
   const goLive = () => {
     setIsPlaying(true);
     setSpeedIndex(1);
     setSceneTime(new Date());
   };
 
+  // Stable identities: GlobeScene re-runs an effect on `observer`, and the
+  // label objects flow into per-frame popup rendering.
+  const observer = useMemo(
+    () => ({ latitudeDeg: observerLat, longitudeDeg: observerLon }),
+    [observerLat, observerLon]
+  );
+  const popupLabels = useMemo(
+    () => ({
+      classification: t.classification,
+      altitude: t.altitudeKm,
+      speed: t.velocity,
+      period: t.orbitPeriod
+    }),
+    [t]
+  );
+  const followLabels = useMemo(
+    () => ({ following: t.following, exit: t.exitFollow }),
+    [t]
+  );
+  const classLabel = useCallback((type: PropagatedObject["objectType"]) => t[type], [t]);
+
   const timeOffsetHours = Math.round((sceneTime.getTime() - Date.now()) / 3_600_000);
-  const isLive = isPlaying && speedIndex === 1 && timeOffsetHours === 0;
+  // "Live" means tracking the wall clock, not merely being within the same hour.
+  const isLive =
+    isPlaying && speedIndex === 1 && Math.abs(sceneTime.getTime() - Date.now()) < 30_000;
   const displayCatalogs: CatalogSummary[] = catalogs.length ? catalogs : fallbackCatalogs();
 
   // Keep the empty globe explainable: when nothing loaded and the last attempt
@@ -566,6 +660,9 @@ export default function ExplorerShell() {
         case "s":
         case "S":
           e.preventDefault();
+          // Rescanning is only meaningful on the Rendezvous page, so bring it up.
+          setActiveDrawer("analysis");
+          setAnalysisTab("rendezvous");
           setScanNonce((value) => value + 1);
           break;
         default: {
@@ -581,7 +678,7 @@ export default function ExplorerShell() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [setAutoRotate, setLocale]);
+  }, [setActiveDrawer, setAutoRotate, setLocale]);
 
   const selectDrawer = (drawer: DrawerId) =>
     setActiveDrawer((current) => (current === drawer ? null : drawer));
@@ -658,8 +755,6 @@ export default function ExplorerShell() {
               t={t}
               locale={locale}
               bare
-              collapsed={false}
-              onToggle={() => {}}
               catalogs={displayCatalogs}
               loadedGroups={loadedGroups}
               loadingGroups={loadingGroups}
@@ -678,15 +773,13 @@ export default function ExplorerShell() {
               query={query}
               onQueryChange={setQuery}
               results={searchResults}
-              onSelect={setSelectedId}
+              onSelect={handleSelectAndFocus}
             />
           ) : null}
 
           {activeDrawer === "filters" ? (
             <FilterPanel
               t={t}
-              collapsed={false}
-              onToggle={() => {}}
               classFilter={classFilter}
               onClassFilterChange={setClassFilter}
               showDebris={showDebris}
@@ -701,14 +794,15 @@ export default function ExplorerShell() {
           {activeDrawer === "analysis" ? (
             <AnalysisPanel
               t={t}
-              collapsed={false}
-              onToggle={() => {}}
+              compareNoradId={compareNoradId}
+              onToggleCompare={handleToggleCompare}
+              onJumpToTca={handleJumpToTca}
               analysisTab={analysisTab}
               onAnalysisTabChange={setAnalysisTab}
               selectedObject={selectedObject}
               selectedRecord={selectedRecord}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={handleSelectAndFocus}
               primaryQuery={primaryQuery}
               onPrimaryQueryChange={setPrimaryQuery}
               primaryCandidates={primaryCandidates}
@@ -740,12 +834,10 @@ export default function ExplorerShell() {
           {activeDrawer === "watchlist" ? (
             <WatchlistPanel
               t={t}
-              collapsed={false}
-              onToggle={() => {}}
               watchlist={watchlist}
               watchlistObjects={watchlistObjects}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={handleSelectAndFocus}
               onToggleWatchlist={toggleWatchlist}
             />
           ) : null}
@@ -754,8 +846,6 @@ export default function ExplorerShell() {
             <StatusPanel
               t={t}
               locale={locale}
-              collapsed={false}
-              onToggle={() => {}}
               loadedGroups={loadedGroups}
               loadErrors={loadErrors}
               dataNowMs={dataNowMs}
@@ -766,6 +856,8 @@ export default function ExplorerShell() {
             <ExplorerTools
               t={t}
               locale={locale}
+              colorMode={colorMode}
+              onColorModeChange={setColorMode}
               autoRotate={autoRotate}
               onRefresh={() => void refreshLoaded()}
               onScreenshot={handleScreenshot}
@@ -798,17 +890,17 @@ export default function ExplorerShell() {
           selectedId={selectedId}
           track={selectedTrack}
           onSelect={setSelectedId}
-          observer={{ latitudeDeg: observerLat, longitudeDeg: observerLon }}
+          observer={observer}
           sceneTime={sceneTime}
           autoRotate={autoRotate}
-          popupLabels={{
-            classification: t.classification,
-            altitude: t.altitudeKm,
-            speed: t.velocity,
-            period: t.orbitPeriod
-          }}
-          followLabels={{ following: t.following, exit: t.exitFollow }}
-          classLabel={(type) => t[type]}
+          popupLabels={popupLabels}
+          followLabels={followLabels}
+          classLabel={classLabel}
+          secondaryTrack={secondaryTrack}
+          colorMode={colorMode}
+          timeScale={isPlaying ? SPEEDS[speedIndex] : 0}
+          snapshotPerfMs={snapshotPerfMs}
+          selectedPeriodMin={selectedKeplerian?.periodMinutes ?? null}
         />
 
         {showDataError ? (
@@ -837,7 +929,13 @@ export default function ExplorerShell() {
           </div>
         ) : null}
 
-        <ExplorerLegend t={t} />
+        <ExplorerLegend
+          t={t}
+          locale={locale}
+          colorMode={colorMode}
+          onColorModeChange={setColorMode}
+          hasSecondaryTrack={secondaryTrack.length > 0}
+        />
 
         {showInitialLoading ? (
           <div className="stage-loading" role="status" aria-live="polite">
@@ -890,15 +988,14 @@ export default function ExplorerShell() {
         {!rightRailCollapsed ? (
           <SelectedPanel
             t={t}
-            collapsed={false}
-            onToggle={() => {}}
             selectedObject={selectedObject}
+            keplerian={selectedKeplerian}
             sceneTime={sceneTime}
             watchlist={watchlist}
             propagatedCount={propagated.length}
             onToggleWatchlist={toggleWatchlist}
             onExportOmm={exportSelectedOmm}
-            onFocusSelected={(id) => globeRef.current?.focus(id)}
+            onFocusSelected={handleSelectAndFocus}
           />
         ) : null}
       </aside>

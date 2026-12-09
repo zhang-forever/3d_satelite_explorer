@@ -30,22 +30,28 @@ const sample: OmmRecord[] = [
 
 let dirs: string[] = [];
 
+/** The shared OS-temp cache a fallback write would pollute. */
+const fallbackRoot = join(tmpdir(), "3d-satellite-explorer");
+
 async function tempCacheDir() {
   const dir = await mkdtemp(join(tmpdir(), "3d-satelite-explorer-"));
   dirs.push(dir);
   return dir;
 }
 
+beforeEach(async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  // Tests must never inherit another run's temp cache.
+  await rm(fallbackRoot, { recursive: true, force: true });
+});
+
 afterEach(async () => {
   await Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true })));
   dirs = [];
+  await rm(fallbackRoot, { recursive: true, force: true });
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-});
-
-beforeEach(() => {
-  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 async function storedGroup(cacheDir: string) {
@@ -187,6 +193,27 @@ describe("CelesTrak cache", () => {
     expect(await readdir(cacheDir)).toEqual(["stations.json"]);
   });
 
+  it("does not let an explicit refresh piggyback on an automatic request", async () => {
+    const cacheDir = await tempCacheDir();
+    let finishAutomatic!: (response: Response) => void;
+    const automaticResponse = new Promise<Response>((resolve) => { finishAutomatic = resolve; });
+    const automaticFetch = vi.fn(async () => automaticResponse);
+    const forcedFetch = vi.fn(async () => new Response(JSON.stringify(sample)));
+    const now = new Date("2026-04-28T06:00:00Z");
+
+    const automatic = getGpGroup(CATALOGS[1], { cacheDir, fetchImpl: automaticFetch, now });
+    const forced = await getGpGroup(CATALOGS[1], {
+      cacheDir, fetchImpl: forcedFetch, force: true, now
+    });
+
+    expect(forcedFetch).toHaveBeenCalledTimes(1);
+    expect(forced.cacheState).toBe("updated");
+    expect(forced.records).toEqual(sample);
+
+    finishAutomatic(new Response(JSON.stringify(sample), { status: 200 }));
+    expect((await automatic).records).toEqual(sample);
+  });
+
   it("keeps requests for different directories or groups independent", async () => {
     const firstDir = await tempCacheDir();
     const secondDir = await tempCacheDir();
@@ -222,6 +249,24 @@ describe("CelesTrak cache", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledWith("[CelesTrak] Cache write failed", {
       group: "stations", code: expect.any(String)
+    });
+  });
+
+  it("never writes to the shared OS temp cache when an explicit cacheDir is injected", async () => {
+    const cacheRoot = await tempCacheDir();
+    // Make the explicit directory unusable so only the fallback path could write.
+    const cacheDir = join(cacheRoot, "not-a-directory");
+    await writeFile(cacheDir, "blocks directory creation");
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(sample)));
+
+    const result = await getGpGroup(CATALOGS[1], {
+      cacheDir, fetchImpl, now: new Date("2026-04-28T06:00:00Z")
+    });
+
+    expect(result.records).toEqual(sample);
+    expect(result.error).toContain("Cache persistence unavailable");
+    await expect(readdir(join(fallbackRoot, "celestrak"))).rejects.toMatchObject({
+      code: "ENOENT"
     });
   });
 

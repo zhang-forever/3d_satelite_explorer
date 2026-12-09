@@ -1,5 +1,7 @@
 import type { CatalogDefinition } from "@/lib/catalogs";
-import type { ObjectClass, OmmRecord } from "@/lib/orbit";
+import type { ColorMode, ObjectClass, OmmRecord } from "@/lib/orbit";
+
+export type { ColorMode };
 
 /** Catalog metadata as returned by `/api/catalogs`, merged with the static list. */
 export type CatalogSummary = CatalogDefinition & {
@@ -48,6 +50,8 @@ export type PropagationSnapshot = {
   atMs: number;
   scene: Float32Array;
   ecf: Float32Array;
+  /** Earth-fixed scene-basis velocity, three floats per object. */
+  sceneVel?: Float32Array;
   geo: Float32Array;
   speed: Float32Array;
   flags: Uint8Array;

@@ -7,18 +7,60 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 import { CATALOGS } from "@/lib/catalogs";
-import { OBJECT_CLASS_COLORS, type ObjectClass, type PropagatedObject } from "@/lib/orbit";
+import {
+  OBJECT_CLASS_COLORS,
+  type ColorMode,
+  type ObjectClass,
+  type PropagatedObject
+} from "@/lib/orbit";
 
 const GROUP_COLOR: Record<string, string> = Object.fromEntries(
   CATALOGS.map((catalog) => [catalog.id, catalog.color])
 );
 
-export function colorFor(obj: PropagatedObject) {
-  return GROUP_COLOR[obj.groupId] ?? OBJECT_CLASS_COLORS[obj.objectType];
+export const ALTITUDE_REGIME_COLORS = {
+  LEO: "#22d3ee",
+  MEO: "#f59e0b",
+  GEO: "#a855f7",
+  HEO: "#fb7185"
+} as const;
+
+export const SHADOW_MODE_COLORS = {
+  sunlit: "#fbbf24",
+  eclipsed: "#64748b"
+} as const;
+
+/**
+ * One colour lookup for every paint mode. Keeping it in a single function is
+ * what lets the instanced cloud, the glow layer and the selection patch all
+ * agree on the same hue for an object.
+ */
+export function colorFor(obj: PropagatedObject, colorMode: ColorMode = "group"): string {
+  switch (colorMode) {
+    case "class":
+      return OBJECT_CLASS_COLORS[obj.objectType];
+    case "altitude": {
+      const km = obj.altitudeKm;
+      if (km <= 2000) return ALTITUDE_REGIME_COLORS.LEO;
+      if (km >= 33000 && km <= 39000) return ALTITUDE_REGIME_COLORS.GEO;
+      if (km > 39000) return ALTITUDE_REGIME_COLORS.HEO;
+      return ALTITUDE_REGIME_COLORS.MEO;
+    }
+    case "shadow":
+      return obj.inShadow ? SHADOW_MODE_COLORS.eclipsed : SHADOW_MODE_COLORS.sunlit;
+    default:
+      return GROUP_COLOR[obj.groupId] ?? OBJECT_CLASS_COLORS[obj.objectType];
+  }
 }
 
 export const SELECTED_COLOR = "#fbbf24";
 export const SHADOW_DIM = 0.32;
+
+/** Eclipse dimming, applied in every mode except "shadow" (already explicit). */
+export function shadowDim(colorMode: ColorMode): number {
+  return colorMode === "shadow" ? 1 : SHADOW_DIM;
+}
+
 const EARTH_MU = 398600.4418;
 export const EARTH_RADIUS_KM = 6378.137;
 
@@ -113,6 +155,33 @@ export type InstancedGroups = Record<ObjectClass, THREE.InstancedMesh>;
 export const OBJECT_CLASSES: ObjectClass[] = ["payload", "debris", "rocket", "unknown"];
 
 /**
+ * Simulated seconds of linear extrapolation applied to the GPU buffers. One
+ * second of LEO travel is a short chord, but 600x playback would otherwise
+ * shoot bodies off on a tangent, so the fill-in is capped.
+ */
+export function extrapolationSeconds(elapsedSec: number, timeScale: number): number {
+  if (!(timeScale > 0)) return 0;
+  const realLimit = timeScale > 60 ? 2 : 1.25;
+  return Math.min(Math.min(Math.max(elapsedSec, 0), realLimit) * timeScale, 15);
+}
+
+/** Shared per-frame displacement time: one object, so the GPU stays in sync. */
+export type MotionDt = { value: number };
+
+export function createMotionDt(): MotionDt {
+  return { value: 0 };
+}
+
+/**
+ * True only for a real, non-degenerate velocity. The `{0, 0, 0}` that older
+ * fixtures carry means "unknown", not "stationary", so callers must treat it
+ * as absent instead of letting it mask a fallback.
+ */
+export function hasVelocity(v?: { x: number; y: number; z: number } | null): boolean {
+  return Boolean(v && v.x * v.x + v.y * v.y + v.z * v.z > 1e-18);
+}
+
+/**
  * Instances are never rotated or scaled, so their matrices stay the identity
  * with a translated origin. Seeding the identity once per allocation lets the
  * per-tick loop write three floats instead of composing a full matrix.
@@ -128,12 +197,71 @@ function seedIdentityMatrices(mesh: THREE.InstancedMesh) {
   }
 }
 
-export function createGroup(type: ObjectClass, capacity: number) {
+/**
+ * Every instance carries its Earth-fixed velocity so the vertex shader can
+ * slide it between the 1 Hz snapshots without a per-frame CPU pass.
+ */
+function createVelocityAttribute(capacity: number) {
+  const attribute = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+  attribute.setUsage(THREE.DynamicDrawUsage);
+  return attribute;
+}
+
+/**
+ * Offset the instance in model space by `aVelocity * uDt`, after the instance
+ * matrix has placed it. The material colour stays white: three multiplies
+ * `material.color * instanceColor`, so tinting the material would corrupt every
+ * catalog hue and the amber selection highlight.
+ */
+function applyMotionShader(material: THREE.MeshBasicMaterial, motionDt: MotionDt) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDt = motionDt;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute vec3 aVelocity;\nuniform float uDt;"
+      )
+      .replace(
+        "#include <project_vertex>",
+        /* glsl */ `
+        vec4 mvPosition = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+        #endif
+        mvPosition.xyz += aVelocity * uDt;
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;
+        `
+      );
+  };
+}
+
+function createGroupGeometry(type: ObjectClass, capacity: number) {
+  // The clone keeps the source geometry immutable (and its vertex count, which
+  // the merge test asserts on) while giving each live mesh its own velocity
+  // buffer. `position` counts are identical to the source.
+  const geometry = GEOMETRIES[type].clone();
+  geometry.setAttribute("aVelocity", createVelocityAttribute(capacity));
+  return geometry;
+}
+
+function createGroupMaterial(motionDt: MotionDt) {
+  // White so `material.color * instanceColor` leaves the per-instance hue
+  // untouched — a tinted material darkened every catalog colour.
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  applyMotionShader(material, motionDt);
+  return material;
+}
+
+export function createGroup(type: ObjectClass, capacity: number, motionDt = createMotionDt()) {
   // Unlit, so an object reads the same on the day and night side — the classic
   // tracker look, and the per-instance colour then carries all the meaning
   // (class hue, eclipse dimming, selection).
-  const mat = new THREE.MeshBasicMaterial({ color: OBJECT_CLASS_COLORS[type] });
-  const mesh = new THREE.InstancedMesh(GEOMETRIES[type], mat, capacity);
+  const mesh = new THREE.InstancedMesh(
+    createGroupGeometry(type, capacity),
+    createGroupMaterial(motionDt),
+    capacity
+  );
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.count = 0;
   mesh.frustumCulled = false;
@@ -141,15 +269,22 @@ export function createGroup(type: ObjectClass, capacity: number) {
   return mesh;
 }
 
-export function ensureCapacity(mesh: THREE.InstancedMesh, needed: number) {
+export function ensureCapacity(
+  mesh: THREE.InstancedMesh,
+  needed: number,
+  motionDt = createMotionDt()
+) {
   const current = mesh.instanceMatrix.count;
   if (needed <= current) return mesh;
 
-  const next = new THREE.InstancedMesh(
-    mesh.geometry,
-    (mesh.material as THREE.Material).clone(),
-    Math.max(needed, current * 2)
-  );
+  const capacity = Math.max(needed, current * 2);
+  // A fresh clone owns the resized velocity buffer. Mutating the old geometry
+  // in place left its previous GPU buffer with no owner to free it.
+  const geometry = mesh.geometry.clone();
+  geometry.setAttribute("aVelocity", createVelocityAttribute(capacity));
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  applyMotionShader(material, motionDt);
+  const next = new THREE.InstancedMesh(geometry, material, capacity);
   next.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   next.frustumCulled = false;
   next.count = 0;
@@ -171,12 +306,15 @@ export function ensureCapacity(mesh: THREE.InstancedMesh, needed: number) {
 
 const GLOW_VERTEX = /* glsl */ `
   attribute vec3 color;
+  attribute vec3 velocity;
+  uniform float uDt;
   uniform float uScale;
   uniform float uSize;
   varying vec3 vColor;
   void main() {
     vColor = color;
-    vec4 view = modelViewMatrix * vec4(position, 1.0);
+    vec3 displaced = position + velocity * uDt;
+    vec4 view = modelViewMatrix * vec4(displaced, 1.0);
     gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 1.5, 64.0);
     gl_Position = projectionMatrix * view;
   }
@@ -204,14 +342,15 @@ export type GlowLayer = {
   material: THREE.ShaderMaterial;
 };
 
-export function createGlowLayer(capacity: number): GlowLayer {
+export function createGlowLayer(capacity: number, motionDt = createMotionDt()): GlowLayer {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
+  geometry.setAttribute("velocity", new THREE.BufferAttribute(new Float32Array(capacity * 3), 3));
   const material = new THREE.ShaderMaterial({
     vertexShader: GLOW_VERTEX,
     fragmentShader: GLOW_FRAGMENT,
-    uniforms: { uScale: { value: 400 }, uSize: { value: 0.022 } },
+    uniforms: { uScale: { value: 400 }, uSize: { value: 0.022 }, uDt: motionDt },
     transparent: true,
     depthWrite: false,
     depthTest: true,
@@ -223,13 +362,18 @@ export function createGlowLayer(capacity: number): GlowLayer {
   return { points, geometry, material };
 }
 
-/** Grow the glow buffers in place; the scene graph keeps the same `Points`. */
+/** Grow the glow buffers by swapping in a fresh geometry; the old one is freed. */
 export function ensureGlowCapacity(layer: GlowLayer, needed: number) {
   const current = layer.geometry.getAttribute("position").count;
   if (needed <= current) return;
   const next = Math.max(needed, current * 2);
-  layer.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(next * 3), 3));
-  layer.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(next * 3), 3));
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(next * 3), 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(next * 3), 3));
+  geometry.setAttribute("velocity", new THREE.BufferAttribute(new Float32Array(next * 3), 3));
+  layer.points.geometry = geometry;
+  layer.geometry.dispose();
+  layer.geometry = geometry;
 }
 
 export function makeRingSprite() {
@@ -259,7 +403,12 @@ export function makeRingSprite() {
   return sprite;
 }
 
-export function orbitalPeriodMinutes(altitudeKm: number) {
+/**
+ * Circular-orbit period estimate from altitude alone. Named distinctly so it
+ * cannot be confused with the ephemeris-based `orbitalPeriodMinutes` in
+ * `@/lib/orbit-elements`.
+ */
+export function approxCircularPeriodMinutes(altitudeKm: number) {
   if (!Number.isFinite(altitudeKm) || altitudeKm <= 0) return 0;
   const a = EARTH_RADIUS_KM + altitudeKm;
   return (2 * Math.PI * Math.sqrt((a * a * a) / EARTH_MU)) / 60;
@@ -320,8 +469,10 @@ export type ModelKey = (typeof MODEL_KEYS)[keyof typeof MODEL_KEYS];
 
 /**
  * Choose the detailed chase-camera model for one propagated object.
- * - Starlink: name contains "STARLINK" (NORAD range 43xxxx–49xxxx also common).
- * - Manned stations: ISS (25544), Tianhe (48274), name includes ISS/TIANHE/天宫/神舟.
+ * - Manned stations are matched first: their NORAD ids and names must not be
+ *   swallowed by a constellation heuristic.
+ * - Starlink: name contains "STARLINK" only. A NORAD range heuristic used to
+ *   hijack Tianhe (48274), OneWeb, GPS III, Galileo, BeiDou-3 and Planet.
  * - Debris: three distinct shard styles, picked deterministically from the id so
  *   the same fragment always renders the same way.
  * - Otherwise fall back to the object's coarse class.
@@ -330,9 +481,6 @@ export function resolveModelKey(obj: PropagatedObject): ModelKey {
   const name = obj.name.toUpperCase();
   const norad = Number(obj.noradId);
   if (obj.objectType === "payload") {
-    if (name.includes("STARLINK") || (norad >= 43000 && norad <= 49999)) {
-      return MODEL_KEYS.starlink;
-    }
     if (
       norad === 25544 || // ISS
       norad === 48274 || // Tianhe
@@ -341,12 +489,17 @@ export function resolveModelKey(obj: PropagatedObject): ModelKey {
       norad === 55318 || // Shenzhou 14
       norad === 56176 || // Shenzhou 15
       name.includes("ISS") ||
+      name.includes("ZARYA") ||
+      name.includes("TIANGONG") ||
       name.includes("TIANHE") ||
+      name.includes("CSS") ||
       name.includes("神舟") ||
-      name.includes("天宫") ||
-      name.includes("ZARYA")
+      name.includes("天宫")
     ) {
       return MODEL_KEYS.iss;
+    }
+    if (name.includes("STARLINK")) {
+      return MODEL_KEYS.starlink;
     }
     return MODEL_KEYS.genericPayload;
   }

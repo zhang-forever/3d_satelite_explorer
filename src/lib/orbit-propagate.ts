@@ -14,6 +14,7 @@ import {
 import {
   EARTH_RADIUS_KM,
   createSatrec,
+  eciVelocityToEcf,
   isFiniteVector,
   isInEarthShadow,
   objectClass,
@@ -47,6 +48,8 @@ export type PropagationBuffers = {
   scene: Float32Array;
   /** ECF position in km, three floats per object. */
   ecf: Float32Array;
+  /** Earth-fixed scene-basis velocity (Earth radii/s), three floats per object. */
+  sceneVel: Float32Array;
   /** `[latitudeDeg, longitudeDeg, altitudeKm]` per object. */
   geo: Float32Array;
   /** Speed in km/s per object. */
@@ -60,6 +63,7 @@ export function allocatePropagationBuffers(length: number): PropagationBuffers {
     length,
     scene: new Float32Array(length * 3),
     ecf: new Float32Array(length * 3),
+    sceneVel: new Float32Array(length * 3),
     geo: new Float32Array(length * 3),
     speed: new Float32Array(length),
     flags: new Uint8Array(length)
@@ -84,9 +88,11 @@ function writeState(
 
   const geodetic = eciToGeodetic(result.position, gmst);
   const ecf = eciToEcf(result.position, gmst);
+  const velEcf = eciVelocityToEcf(result.position, result.velocity, gmst);
   const speedKmS = vectorMagnitude(result.velocity);
   if (
     !isFiniteVector(ecf) ||
+    !isFiniteVector(velEcf) ||
     !Number.isFinite(speedKmS) ||
     !Number.isFinite(geodetic.latitude) ||
     !Number.isFinite(geodetic.longitude) ||
@@ -99,6 +105,9 @@ function writeState(
   sink.scene[i3] = ecf.x / EARTH_RADIUS_KM;
   sink.scene[i3 + 1] = ecf.z / EARTH_RADIUS_KM;
   sink.scene[i3 + 2] = -ecf.y / EARTH_RADIUS_KM;
+  sink.sceneVel[i3] = velEcf.x / EARTH_RADIUS_KM;
+  sink.sceneVel[i3 + 1] = velEcf.z / EARTH_RADIUS_KM;
+  sink.sceneVel[i3 + 2] = -velEcf.y / EARTH_RADIUS_KM;
   sink.ecf[i3] = ecf.x;
   sink.ecf[i3 + 1] = ecf.y;
   sink.ecf[i3 + 2] = ecf.z;
@@ -197,6 +206,11 @@ export function propagateWithSatrec(
       y: singleSink.scene[1],
       z: singleSink.scene[2]
     },
+    sceneVel: {
+      x: singleSink.sceneVel[0],
+      y: singleSink.sceneVel[1],
+      z: singleSink.sceneVel[2]
+    },
     error: null,
     objectType: precomputedObjectType ?? objectClass(record),
     groupId,
@@ -236,6 +250,7 @@ export function sampleOrbitTrack(record: OmmRecord, start: Date, groupId: string
     return points;
   }
   const sceneGmst = gstime(start);
+  const sunEci = sunDirectionEci(start);
 
   for (let index = 0; index <= samples; index += 1) {
     const at = new Date(start.getTime() + (minutes * 60 * 1000 * index) / samples);
@@ -272,7 +287,7 @@ export function sampleOrbitTrack(record: OmmRecord, start: Date, groupId: string
       error: null,
       objectType: objectClass(record),
       groupId,
-      inShadow: false
+      inShadow: isInEarthShadow(result.position, sunEci)
     });
   }
   return points;

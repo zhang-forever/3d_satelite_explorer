@@ -29,6 +29,7 @@ export function usePropagationWorker(
 ) {
   const [workerObjects, setWorkerObjects] = useState<PropagatedObject[]>([]);
   const [propagationError, setPropagationError] = useState<string | null>(null);
+  const [snapshotPerfMs, setSnapshotPerfMs] = useState(0);
   const [workerNonce, setWorkerNonce] = useState(0);
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef(0);
@@ -48,7 +49,7 @@ export function usePropagationWorker(
     const applySnapshot = (snapshot: PropagationSnapshot): PropagatedObject[] => {
       const meta = recordMetaRef.current;
       const pool = objectPoolRef.current;
-      const { scene, ecf, geo, speed, flags } = snapshot;
+      const { scene, ecf, geo, speed, flags, sceneVel } = snapshot;
       const total = flags.length;
       let used = 0;
 
@@ -72,6 +73,7 @@ export function usePropagationWorker(
             speedKmS: 0,
             positionKm: { x: 0, y: 0, z: 0 },
             scene: { x: 0, y: 0, z: 0 },
+            sceneVel: { x: 0, y: 0, z: 0 },
             error: null,
             objectType: info.objectType,
             groupId: info.groupId,
@@ -94,6 +96,12 @@ export function usePropagationWorker(
         object.scene.x = scene[i3];
         object.scene.y = scene[i3 + 1];
         object.scene.z = scene[i3 + 2];
+        // Snapshots from older worker builds (and test mocks) omit velocity;
+        // the scene treats a zero vector as "unknown" and keeps the last frame.
+        object.sceneVel ??= { x: 0, y: 0, z: 0 };
+        object.sceneVel.x = sceneVel ? sceneVel[i3] : 0;
+        object.sceneVel.y = sceneVel ? sceneVel[i3 + 1] : 0;
+        object.sceneVel.z = sceneVel ? sceneVel[i3 + 2] : 0;
         object.positionKm.x = ecf[i3];
         object.positionKm.y = ecf[i3 + 1];
         object.positionKm.z = ecf[i3 + 2];
@@ -139,6 +147,7 @@ export function usePropagationWorker(
       if (msg.version !== recordsVersionRef.current) return;
       latestRequestIdRef.current = msg.requestId;
       setWorkerObjects(applySnapshot(msg));
+      setSnapshotPerfMs(performance.now());
     };
 
     workerRef.current = propagateWorker;
@@ -182,6 +191,7 @@ export function usePropagationWorker(
     propagationError,
     retryPropagation,
     workerNonce,
-    recordsVersionRef
+    recordsVersionRef,
+    snapshotPerfMs
   };
 }

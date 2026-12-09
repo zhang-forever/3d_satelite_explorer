@@ -13,6 +13,8 @@ import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
 // server refreshes upstream. Re-request a group a few times so the refreshed
 // records reach the UI without a manual reload.
 const STALE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
+/** Background preloading is polite to CelesTrak: three groups at a time. */
+const MAX_BACKGROUND_CONCURRENCY = 3;
 
 function mergeCatalogSummaries(summaries: unknown): CatalogSummary[] | null {
   if (!Array.isArray(summaries) || !summaries.every((catalog) =>
@@ -46,6 +48,8 @@ export function useCatalogLoader() {
   const groupRequestsRef = useRef(new Map<string, AbortController>());
   const staleRetryTimersRef = useRef(new Map<string, number>());
   const staleRetryCountsRef = useRef(new Map<string, number>());
+  /** Groups the user explicitly unloaded: background preloading must not re-add them. */
+  const unloadedGroupsRef = useRef(new Set<string>());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,6 +117,7 @@ export function useCatalogLoader() {
   const loadGroup = async (groupId: string, force = false, reload = false) => {
     if (groupRequestsRef.current.has(groupId)) return;
     if (!force && !reload && loadedGroupsRef.current[groupId]) return;
+    unloadedGroupsRef.current.delete(groupId);
     const catalog = AVAILABLE_CATALOGS.find((item) => item.id === groupId);
     if (!catalog) return;
     const controller = new AbortController();
@@ -191,6 +196,7 @@ export function useCatalogLoader() {
 
   const unloadGroup = (groupId: string) => {
     clearStaleRetry(groupId);
+    unloadedGroupsRef.current.add(groupId);
     groupRequestsRef.current.get(groupId)?.abort();
     groupRequestsRef.current.delete(groupId);
     const next = { ...loadedGroupsRef.current };
@@ -218,36 +224,73 @@ export function useCatalogLoader() {
   };
 
   useEffect(() => {
+    // Captured once so the cleanup closes over stable map instances (the refs
+    // are never reassigned, only mutated).
+    const staleTimers = staleRetryTimersRef.current;
+    const staleCounts = staleRetryCountsRef.current;
     // 先发出默认分组的请求，保证画面在 ~800ms 内出现卫星，不会空窗。
     const defaults = AVAILABLE_CATALOGS.filter((item) => item.defaultSelected);
     for (const catalog of defaults.length ? defaults : AVAILABLE_CATALOGS.slice(0, 1)) {
       void loadGroup(catalog.id);
     }
 
-    // 默认全选：在主线程空闲时再把剩余分组拉上。已经在请求中或已加载的
-    // 分组会被 loadGroup 内部短路跳过，不会重复发起。分批发出既避免首屏
-    // 空窗期，也不让上游 CelesTrak 被瞬时 18 路并发直接打挂。
+    // 默认全选：在主线程空闲时再把剩余分组拉上。已经在请求中、已加载、
+    // 或用户明确卸载的分组会被跳过。并发上限为 3，既避免首屏空窗期，也不
+    // 让上游 CelesTrak 被瞬时 17 路并发直接打挂。
     let cancelled = false;
+    let idleHandle: number | undefined;
+    let fallbackTimer: number | undefined;
     const kick = () => {
       if (cancelled) return;
-      for (const catalog of AVAILABLE_CATALOGS) {
-        if (groupRequestsRef.current.has(catalog.id)) continue;
-        if (loadedGroupsRef.current[catalog.id]) continue;
-        void loadGroup(catalog.id);
-      }
+      const queue = AVAILABLE_CATALOGS.filter(
+        (catalog) =>
+          !groupRequestsRef.current.has(catalog.id) &&
+          !loadedGroupsRef.current[catalog.id] &&
+          !unloadedGroupsRef.current.has(catalog.id)
+      );
+      let next = 0;
+      let active = 0;
+      const pump = () => {
+        while (!cancelled && active < MAX_BACKGROUND_CONCURRENCY && next < queue.length) {
+          const catalog = queue[next];
+          next += 1;
+          // The queue was captured when preloading started; re-check the live
+          // refs so an unload (or an explicit load) during the pump is honored
+          // instead of resurrecting the group.
+          if (
+            groupRequestsRef.current.has(catalog.id) ||
+            loadedGroupsRef.current[catalog.id] ||
+            unloadedGroupsRef.current.has(catalog.id)
+          ) {
+            continue;
+          }
+          active += 1;
+          void loadGroup(catalog.id).finally(() => {
+            active -= 1;
+            pump();
+          });
+        }
+      };
+      pump();
     };
     if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(kick, { timeout: 3000 });
+      idleHandle = window.requestIdleCallback(kick, { timeout: 3000 });
     } else {
-      window.setTimeout(kick, 500);
+      fallbackTimer = window.setTimeout(kick, 500);
     }
 
     // No abort on cleanup: StrictMode remounts this effect immediately and
     // cancelling the in-flight download only produced net::ERR_ABORTED. Late
     // replies are still discarded by `isCurrentRequest`, and the timeout in
-    // `loadGroup` aborts a stalled request.
+    // `loadGroup` aborts a stalled request. Timers, however, must never fire
+    // after unmount.
     return () => {
       cancelled = true;
+      if (idleHandle !== undefined) window.cancelIdleCallback?.(idleHandle);
+      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+      for (const timer of staleTimers.values()) window.clearTimeout(timer);
+      staleTimers.clear();
+      staleCounts.clear();
     };
     // Mount-only bootstrap: depending on loadGroup would restart the initial
     // catalog loads on every render. Ref-based dedupe keeps it idempotent.
@@ -273,6 +316,7 @@ export function useCatalogLoader() {
   };
 
   const unloadAllGroups = () => {
+    for (const catalog of AVAILABLE_CATALOGS) unloadedGroupsRef.current.add(catalog.id);
     for (const timer of staleRetryTimersRef.current.values()) window.clearTimeout(timer);
     staleRetryTimersRef.current.clear();
     staleRetryCountsRef.current.clear();

@@ -37,6 +37,7 @@ type PropagationSnapshot = {
   atMs: number;
   scene: Float32Array;
   ecf: Float32Array;
+  sceneVel: Float32Array;
   geo: Float32Array;
   speed: Float32Array;
   flags: Uint8Array;
@@ -68,6 +69,17 @@ let satrecsStale = true;
 let lastProgressAt = 0;
 
 /**
+ * Parsed element sets keyed by NORAD id + epoch. A catalog reload usually
+ * carries the same records forward, so building the cache incrementally keeps
+ * a refresh cheap; entries for groups that have been unloaded are pruned.
+ */
+const satrecCache = new Map<string, ReturnType<typeof createSatrec> | null>();
+
+function satrecKey(record: OmmRecord) {
+  return `${record.NORAD_CAT_ID}|${record.EPOCH}`;
+}
+
+/**
  * Parsing the record set is the expensive part of a `setRecords`, and the scan
  * worker never propagates anything itself (`scanRendezvous` builds what it
  * needs). Building the satrec cache lazily means only the worker that actually
@@ -75,12 +87,27 @@ let lastProgressAt = 0;
  */
 function buildSatrecs() {
   satrecs = new Array(records.length);
+  const liveKeys = new Set<string>();
   for (let i = 0; i < records.length; i += 1) {
-    try {
-      satrecs[i] = createSatrec(records[i].record);
-    } catch {
-      satrecs[i] = null;
+    const record = records[i].record;
+    const key = satrecKey(record);
+    liveKeys.add(key);
+    const cached = satrecCache.get(key);
+    if (cached !== undefined) {
+      satrecs[i] = cached;
+      continue;
     }
+    let satrec: ReturnType<typeof createSatrec> | null = null;
+    try {
+      satrec = createSatrec(record);
+    } catch {
+      satrec = null;
+    }
+    satrecCache.set(key, satrec);
+    satrecs[i] = satrec;
+  }
+  for (const key of satrecCache.keys()) {
+    if (!liveKeys.has(key)) satrecCache.delete(key);
   }
   satrecsStale = false;
   // Grow (or shrink) the reusable sink to match the record set once, instead
@@ -116,6 +143,7 @@ function handleMessage(msg: InboundMessage) {
       atMs: msg.atMs,
       scene: buffers.scene,
       ecf: buffers.ecf,
+      sceneVel: buffers.sceneVel,
       geo: buffers.geo,
       speed: buffers.speed,
       flags: buffers.flags

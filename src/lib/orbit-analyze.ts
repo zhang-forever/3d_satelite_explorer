@@ -26,6 +26,240 @@ import type {
   RendezvousScanHit
 } from "./orbit-types";
 
+type Encounter = {
+  atMs: number;
+  distanceKm: number;
+  relativeSpeedKmS: number;
+};
+
+type Bracket = {
+  fromMs: number;
+  toMs: number;
+  /**
+   * Conservation-of-speed lower bound on the distance anywhere in the
+   * interval. Used to skip refinement for pairs that never come close.
+   */
+  lowerBoundKm: number;
+};
+
+const GOLDEN_RATIO_INV = (Math.sqrt(5) - 1) / 2;
+/** 300 s bracket shrinks to ~0.2 s: 300 * 0.618^15. */
+const REFINE_ITERATIONS = 15;
+/**
+ * Refined samples snap to 100 ms so the shared primary-state cache gets reuse
+ * across secondaries without making the result depend on candidate order. Both
+ * satellites use the same snapped instant, so the relative geometry — and the
+ * miss distance — stays exact; only the reported TCA is quantized.
+ */
+const REFINE_TIME_QUANTUM_MS = 100;
+/** Extra km/s of relative speed allowed for orbital curvature inside a step. */
+const CURVATURE_MARGIN_KM_S = 1.5;
+
+function stateAt(satrec: ReturnType<typeof createSatrec>, at: Date): EciState | null {
+  const result = propagate(satrec, at);
+  if (!result || typeof result.position === "boolean" || typeof result.velocity === "boolean") {
+    return null;
+  }
+  if (!isFiniteVector(result.position) || !isFiniteVector(result.velocity)) return null;
+  return { positionKm: result.position, velocityKmS: result.velocity };
+}
+
+function sampleTimesFor(startMs: number, endMs: number, stepMs: number) {
+  const times: Date[] = [];
+  for (let atMs = startMs; atMs <= endMs; atMs += stepMs) times.push(new Date(atMs));
+  return times;
+}
+
+type PrimarySweep = {
+  states: Array<EciState | null>;
+  x: Float64Array;
+  y: Float64Array;
+  z: Float64Array;
+  vx: Float64Array;
+  vy: Float64Array;
+  vz: Float64Array;
+  valid: Uint8Array;
+};
+
+/** Coarse states of the primary, computed once and shared by every secondary. */
+function buildPrimarySweep(
+  primarySatrec: ReturnType<typeof createSatrec>,
+  sampleTimes: Date[]
+): PrimarySweep {
+  const count = sampleTimes.length;
+  const sweep: PrimarySweep = {
+    states: new Array(count),
+    x: new Float64Array(count),
+    y: new Float64Array(count),
+    z: new Float64Array(count),
+    vx: new Float64Array(count),
+    vy: new Float64Array(count),
+    vz: new Float64Array(count),
+    valid: new Uint8Array(count)
+  };
+  for (let i = 0; i < count; i += 1) {
+    const state = stateAt(primarySatrec, sampleTimes[i]);
+    sweep.states[i] = state;
+    if (!state) continue;
+    sweep.valid[i] = 1;
+    sweep.x[i] = state.positionKm.x;
+    sweep.y[i] = state.positionKm.y;
+    sweep.z[i] = state.positionKm.z;
+    sweep.vx[i] = state.velocityKmS.x;
+    sweep.vy[i] = state.velocityKmS.y;
+    sweep.vz[i] = state.velocityKmS.z;
+  }
+  return sweep;
+}
+
+/**
+ * Walk the coarse grid once for one secondary: track the best coarse sample and
+ * collect every interval that could hide a closer approach than `thresholdKm`.
+ */
+function coarseSweep(
+  secondarySatrec: ReturnType<typeof createSatrec>,
+  sampleTimes: Date[],
+  primary: PrimarySweep,
+  coarseStepMs: number,
+  thresholdKm: number
+): { best: Encounter | null; brackets: Bracket[] } {
+  const brackets: Bracket[] = [];
+  const coarseStepSec = coarseStepMs / 1000;
+  let best: Encounter | null = null;
+  let prev: EciState | null = null;
+  let prevDistanceKm = Number.NaN;
+  let prevRelSpeedSq = Number.NaN;
+
+  for (let i = 0; i < sampleTimes.length; i += 1) {
+    if (!primary.valid[i]) {
+      prev = null;
+      continue;
+    }
+    const secondary = stateAt(secondarySatrec, sampleTimes[i]);
+    if (!secondary) {
+      prev = null;
+      continue;
+    }
+
+    const dx = primary.x[i] - secondary.positionKm.x;
+    const dy = primary.y[i] - secondary.positionKm.y;
+    const dz = primary.z[i] - secondary.positionKm.z;
+    const distanceKm = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const rvx = primary.vx[i] - secondary.velocityKmS.x;
+    const rvy = primary.vy[i] - secondary.velocityKmS.y;
+    const rvz = primary.vz[i] - secondary.velocityKmS.z;
+    const relSpeedSq = rvx * rvx + rvy * rvy + rvz * rvz;
+    const relativeSpeedKmS = Math.sqrt(relSpeedSq);
+    if (!Number.isFinite(distanceKm) || !Number.isFinite(relativeSpeedKmS)) {
+      prev = null;
+      continue;
+    }
+
+    const atMs = sampleTimes[i].getTime();
+    if (!best || distanceKm < best.distanceKm) {
+      best = { atMs, distanceKm, relativeSpeedKmS };
+    }
+
+    if (prev) {
+      // `lowerBoundKm` already subtracts one full step at the conservative
+      // maximum speed, so every true encounter at or below the threshold is
+      // guaranteed to pass. A range-rate sign change alone is not evidence: at
+      // long range it fires on every crossing and buys hundreds of refinements
+      // for pairs that never come close.
+      const vMax = Math.max(Math.sqrt(prevRelSpeedSq), relativeSpeedKmS) + CURVATURE_MARGIN_KM_S;
+      const lowerBoundKm = Math.min(prevDistanceKm, distanceKm) - vMax * coarseStepSec;
+      if (lowerBoundKm <= thresholdKm) {
+        brackets.push({ fromMs: atMs - coarseStepMs, toMs: atMs, lowerBoundKm });
+      }
+    }
+
+    prev = secondary;
+    prevDistanceKm = distanceKm;
+    prevRelSpeedSq = relSpeedSq;
+  }
+
+  return { best, brackets };
+}
+
+/** Golden-section minimization of the miss distance over one bracket. */
+function goldenSearch(
+  fromMs: number,
+  toMs: number,
+  evaluate: (atMs: number) => Encounter | null,
+  iterations: number
+): Encounter | null {
+  let a = fromMs;
+  let b = toMs;
+  let c = b - GOLDEN_RATIO_INV * (b - a);
+  let d = a + GOLDEN_RATIO_INV * (b - a);
+  let fc = evaluate(c);
+  let fd = evaluate(d);
+  let best: Encounter | null = null;
+  const consider = (encounter: Encounter | null) => {
+    if (encounter && (!best || encounter.distanceKm < best.distanceKm)) best = encounter;
+  };
+  consider(fc);
+  consider(fd);
+
+  for (let i = 0; i < iterations; i += 1) {
+    if ((fc?.distanceKm ?? Infinity) <= (fd?.distanceKm ?? Infinity)) {
+      b = d;
+      d = c;
+      fd = fc;
+      c = b - GOLDEN_RATIO_INV * (b - a);
+      fc = evaluate(c);
+      consider(fc);
+    } else {
+      a = c;
+      c = d;
+      fc = fd;
+      d = a + GOLDEN_RATIO_INV * (b - a);
+      fd = evaluate(d);
+      consider(fd);
+    }
+  }
+  return best;
+}
+
+/** Evaluates one instant for a pair, sharing primary states across candidates. */
+function makeEncounterEvaluator(
+  primarySatrec: ReturnType<typeof createSatrec>,
+  secondarySatrec: ReturnType<typeof createSatrec>,
+  primaryCache: Map<number, EciState | null>
+) {
+  return (atMs: number): Encounter | null => {
+    const key = Math.round(atMs / REFINE_TIME_QUANTUM_MS) * REFINE_TIME_QUANTUM_MS;
+    let primaryState = primaryCache.get(key);
+    if (primaryState === undefined) {
+      primaryState = stateAt(primarySatrec, new Date(key));
+      primaryCache.set(key, primaryState);
+    }
+    if (!primaryState) return null;
+    const secondaryState = stateAt(secondarySatrec, new Date(key));
+    if (!secondaryState) return null;
+
+    const distanceKm = vectorDistance(primaryState.positionKm, secondaryState.positionKm);
+    const relativeSpeedKmS = vectorMagnitude(
+      vectorDifference(primaryState.velocityKmS, secondaryState.velocityKmS)
+    );
+    if (!Number.isFinite(distanceKm) || !Number.isFinite(relativeSpeedKmS)) return null;
+    return { atMs: key, distanceKm, relativeSpeedKmS };
+  };
+}
+
+function refineBrackets(
+  brackets: Bracket[],
+  evaluate: (atMs: number) => Encounter | null,
+  best: Encounter | null
+): Encounter | null {
+  let encounter = best;
+  for (const bracket of brackets) {
+    const found = goldenSearch(bracket.fromMs, bracket.toMs, evaluate, REFINE_ITERATIONS);
+    if (found && (!encounter || found.distanceKm < encounter.distanceKm)) encounter = found;
+  }
+  return encounter;
+}
+
 export function calculateRendezvous(
   primary: OmmRecord,
   secondary: OmmRecord,
@@ -34,13 +268,11 @@ export function calculateRendezvous(
 ): RendezvousResult | null {
   const windowHours = options.windowHours ?? 24;
   const stepMinutes = options.stepMinutes ?? 5;
-  const refinementSeconds = options.refinementSeconds ?? 30;
   const end = new Date(start.getTime() + windowHours * 3_600_000);
   const coarseStepMs = Math.max(60_000, stepMinutes * 60_000);
-  const refineStepMs = Math.max(5_000, refinementSeconds * 1000);
+
   let primarySatrec: ReturnType<typeof createSatrec>;
   let secondarySatrec: ReturnType<typeof createSatrec>;
-
   try {
     primarySatrec = createSatrec(primary);
     secondarySatrec = createSatrec(secondary);
@@ -48,64 +280,33 @@ export function calculateRendezvous(
     return null;
   }
 
-  type ClosestState = {
-    at: Date;
-    distanceKm: number;
-    relativeSpeedKmS: number;
-  };
-  let closest: ClosestState | null = null;
-  let samples = 0;
+  const sampleTimes = sampleTimesFor(start.getTime(), end.getTime(), coarseStepMs);
+  if (sampleTimes.length === 0) return null;
+  const sweep = buildPrimarySweep(primarySatrec, sampleTimes);
 
-  const stateFor = (satrec: ReturnType<typeof createSatrec>, at: Date): EciState | null => {
-    const result = propagate(satrec, at);
-    if (!result || typeof result.position === "boolean" || typeof result.velocity === "boolean") {
-      return null;
-    }
-    if (!isFiniteVector(result.position) || !isFiniteVector(result.velocity)) {
-      return null;
-    }
+  // Every interval starts as a candidate; once the coarse best is known, the
+  // conservative bound drops the intervals that cannot beat it.
+  const { best, brackets } = coarseSweep(
+    secondarySatrec,
+    sampleTimes,
+    sweep,
+    coarseStepMs,
+    Infinity
+  );
+  if (!best) return null;
 
-    return {
-      positionKm: result.position,
-      velocityKmS: result.velocity
-    };
-  };
-
-  const evaluate = (at: Date) => {
-    const primaryState = stateFor(primarySatrec, at);
-    const secondaryState = stateFor(secondarySatrec, at);
-    if (!primaryState || !secondaryState) return;
-
-    const distanceKm = vectorDistance(primaryState.positionKm, secondaryState.positionKm);
-    const relativeSpeedKmS = vectorMagnitude(
-      vectorDifference(primaryState.velocityKmS, secondaryState.velocityKmS)
-    );
-    if (!Number.isFinite(distanceKm) || !Number.isFinite(relativeSpeedKmS)) return;
+  let samples = sampleTimes.length;
+  const evaluate = makeEncounterEvaluator(primarySatrec, secondarySatrec, new Map());
+  const counted = (atMs: number) => {
     samples += 1;
-
-    if (!closest || distanceKm < closest.distanceKm) {
-      closest = { at, distanceKm, relativeSpeedKmS };
-    }
+    return evaluate(atMs);
   };
+  const promising = brackets.filter((bracket) => bracket.lowerBoundKm <= best.distanceKm);
+  const encounter = refineBrackets(promising, counted, best);
+  if (!encounter) return null;
 
-  for (let atMs = start.getTime(); atMs <= end.getTime(); atMs += coarseStepMs) {
-    evaluate(new Date(atMs));
-  }
-
-  const coarseClosest = closest as ClosestState | null;
-  if (!coarseClosest) return null;
-
-  const refineStart = Math.max(start.getTime(), coarseClosest.at.getTime() - coarseStepMs);
-  const refineEnd = Math.min(end.getTime(), coarseClosest.at.getTime() + coarseStepMs);
-  for (let atMs = refineStart; atMs <= refineEnd; atMs += refineStepMs) {
-    evaluate(new Date(atMs));
-  }
-
-  const finalClosest = closest as ClosestState | null;
-  if (!finalClosest) return null;
-
-  const currentPrimary = stateFor(primarySatrec, start);
-  const currentSecondary = stateFor(secondarySatrec, start);
+  const currentPrimary = sweep.states[0] ?? stateAt(primarySatrec, start);
+  const currentSecondary = stateAt(secondarySatrec, start);
   const currentDistanceKm =
     currentPrimary && currentSecondary
       ? vectorDistance(currentPrimary.positionKm, currentSecondary.positionKm)
@@ -116,9 +317,9 @@ export function calculateRendezvous(
     secondaryId: String(secondary.NORAD_CAT_ID),
     start: start.toISOString(),
     end: end.toISOString(),
-    closestAt: finalClosest.at.toISOString(),
-    missDistanceKm: finalClosest.distanceKm,
-    relativeSpeedKmS: finalClosest.relativeSpeedKmS,
+    closestAt: new Date(encounter.atMs).toISOString(),
+    missDistanceKm: encounter.distanceKm,
+    relativeSpeedKmS: encounter.relativeSpeedKmS,
     currentDistanceKm,
     samples
   };
@@ -144,7 +345,6 @@ export function scanRendezvous(
 ): RendezvousScanHit[] {
   const windowHours = options.windowHours ?? 24;
   const stepMinutes = options.stepMinutes ?? 5;
-  const refinementSeconds = options.refinementSeconds ?? 30;
   const altitudeMarginKm = options.altitudeMarginKm ?? 200;
   const hitMaxDistanceKm = options.hitMaxDistanceKm ?? 50;
   const maxResults = options.maxResults ?? 25;
@@ -159,54 +359,22 @@ export function scanRendezvous(
   const primaryRange = altitudeRangeKm(primary);
   if (!primaryRange) return [];
 
-  const endMs = start.getTime() + windowHours * 3_600_000;
+  const startMs = start.getTime();
+  const endMs = startMs + windowHours * 3_600_000;
   const coarseStepMs = Math.max(60_000, stepMinutes * 60_000);
-  const refineStepMs = Math.max(5_000, refinementSeconds * 1000);
-
-  const sampleTimes: Date[] = [];
-  for (let atMs = start.getTime(); atMs <= endMs; atMs += coarseStepMs) {
-    sampleTimes.push(new Date(atMs));
-  }
+  const sampleTimes = sampleTimesFor(startMs, endMs, coarseStepMs);
   if (sampleTimes.length === 0) return [];
 
-  const primaryStates: Array<EciState | null> = sampleTimes.map((at) => {
-    const result = propagate(primarySatrec, at);
-    if (!result || typeof result.position === "boolean" || typeof result.velocity === "boolean") {
-      return null;
-    }
-    if (!isFiniteVector(result.position) || !isFiniteVector(result.velocity)) return null;
-    return { positionKm: result.position, velocityKmS: result.velocity };
-  });
-
-  const primaryAtStart = primaryStates[0];
+  const sweep = buildPrimarySweep(primarySatrec, sampleTimes);
+  const primaryAtStart = sweep.states[0];
   // Several candidates refine the same time interval. Share those primary
   // propagations just as the coarse sweep shares its precomputed samples.
-  const refinedPrimaryStates = new Map<number, ReturnType<typeof propagate>>();
+  const refinedPrimaryStates = new Map<number, EciState | null>();
   const primaryNorad = String(primary.NORAD_CAT_ID);
   const hits: RendezvousScanHit[] = [];
   const seenNorad = new Set<string>([primaryNorad]);
   const maxEpochAgeDays = options.maxEpochAgeDays ?? 30;
   const hitMaxSq = hitMaxDistanceKm * hitMaxDistanceKm;
-
-  const sampleCount = sampleTimes.length;
-  const primaryX = new Float64Array(sampleCount);
-  const primaryY = new Float64Array(sampleCount);
-  const primaryZ = new Float64Array(sampleCount);
-  const primaryVx = new Float64Array(sampleCount);
-  const primaryVy = new Float64Array(sampleCount);
-  const primaryVz = new Float64Array(sampleCount);
-  const primaryValid = new Uint8Array(sampleCount);
-  for (let i = 0; i < sampleCount; i += 1) {
-    const state = primaryStates[i];
-    if (!state) continue;
-    primaryValid[i] = 1;
-    primaryX[i] = state.positionKm.x;
-    primaryY[i] = state.positionKm.y;
-    primaryZ[i] = state.positionKm.z;
-    primaryVx[i] = state.velocityKmS.x;
-    primaryVy[i] = state.velocityKmS.y;
-    primaryVz[i] = state.velocityKmS.z;
-  }
 
   for (let secondaryIndex = 0; secondaryIndex < secondaries.length; secondaryIndex += 1) {
     const secondary = secondaries[secondaryIndex];
@@ -220,7 +388,7 @@ export function scanRendezvous(
 
     const epoch = parseOmmEpoch(record.EPOCH);
     if (!epoch) continue;
-    const ageDays = (start.getTime() - epoch.getTime()) / 86_400_000;
+    const ageDays = (startMs - epoch.getTime()) / 86_400_000;
     if (Math.abs(ageDays) > maxEpochAgeDays) continue;
 
     const range = altitudeRangeKm(record);
@@ -239,95 +407,33 @@ export function scanRendezvous(
     // duplicate must not shadow a valid one later in the list.
     seenNorad.add(norad);
 
-    let coarseBestIdx = -1;
-    let coarseBestSq = Infinity;
-    let coarseBestRelSq = 0;
-
-    for (let i = 0; i < sampleCount; i += 1) {
-      if (!primaryValid[i]) continue;
-      const result = propagate(satrec, sampleTimes[i]);
-      if (!result || typeof result.position === "boolean" || typeof result.velocity === "boolean") {
-        continue;
-      }
-      const dx = primaryX[i] - result.position.x;
-      const dy = primaryY[i] - result.position.y;
-      const dz = primaryZ[i] - result.position.z;
-      const distSq = dx * dx + dy * dy + dz * dz;
-      if (distSq < coarseBestSq) {
-        coarseBestSq = distSq;
-        coarseBestIdx = i;
-        const rvx = primaryVx[i] - result.velocity.x;
-        const rvy = primaryVy[i] - result.velocity.y;
-        const rvz = primaryVz[i] - result.velocity.z;
-        coarseBestRelSq = rvx * rvx + rvy * rvy + rvz * rvz;
-      }
-    }
-
-    if (coarseBestIdx < 0) continue;
-    if (!Number.isFinite(coarseBestSq)) continue;
-
-    const refineStart = Math.max(
-      start.getTime(),
-      sampleTimes[coarseBestIdx].getTime() - coarseStepMs
+    const { best, brackets } = coarseSweep(
+      satrec,
+      sampleTimes,
+      sweep,
+      coarseStepMs,
+      hitMaxDistanceKm
     );
-    const refineEnd = Math.min(endMs, sampleTimes[coarseBestIdx].getTime() + coarseStepMs);
-    let bestAtMs = sampleTimes[coarseBestIdx].getTime();
-    let bestDistSq = coarseBestSq;
-    let bestRelSq = coarseBestRelSq;
+    // No bracket means no interval can hide an approach between samples: the
+    // coarse best (if any) is the only candidate. Refinement then costs nothing.
+    if (!best) continue;
 
-    for (let atMs = refineStart; atMs <= refineEnd; atMs += refineStepMs) {
-      const at = new Date(atMs);
-      if (!refinedPrimaryStates.has(atMs)) {
-        refinedPrimaryStates.set(atMs, propagate(primarySatrec, at));
-      }
-      const primaryResult = refinedPrimaryStates.get(atMs);
-      const secondaryResult = propagate(satrec, at);
-      if (
-        !primaryResult ||
-        !secondaryResult ||
-        typeof primaryResult.position === "boolean" ||
-        typeof secondaryResult.position === "boolean" ||
-        typeof primaryResult.velocity === "boolean" ||
-        typeof secondaryResult.velocity === "boolean"
-      ) {
-        continue;
-      }
-      const dx = primaryResult.position.x - secondaryResult.position.x;
-      const dy = primaryResult.position.y - secondaryResult.position.y;
-      const dz = primaryResult.position.z - secondaryResult.position.z;
-      const distSq = dx * dx + dy * dy + dz * dz;
-      if (distSq < bestDistSq) {
-        bestDistSq = distSq;
-        bestAtMs = atMs;
-        const rvx = primaryResult.velocity.x - secondaryResult.velocity.x;
-        const rvy = primaryResult.velocity.y - secondaryResult.velocity.y;
-        const rvz = primaryResult.velocity.z - secondaryResult.velocity.z;
-        bestRelSq = rvx * rvx + rvy * rvy + rvz * rvz;
-      }
-    }
-
-    const bestDist = Math.sqrt(bestDistSq);
-    const bestRel = Math.sqrt(bestRelSq);
+    const evaluate = makeEncounterEvaluator(primarySatrec, satrec, refinedPrimaryStates);
+    const encounter = refineBrackets(brackets, evaluate, best);
     // Coarse samples can straddle a close encounter while both lie outside
     // the cutoff. Apply the distance threshold only after refining it.
-    if (!Number.isFinite(bestDist) || bestDistSq > hitMaxSq) continue;
+    if (!encounter || encounter.distanceKm * encounter.distanceKm > hitMaxSq) continue;
 
     let currentDist = Number.NaN;
     if (primaryAtStart) {
-      const result = propagate(satrec, start);
-      if (
-        result &&
-        typeof result.position !== "boolean" &&
-        isFiniteVector(result.position)
-      ) {
-        currentDist = vectorDistance(primaryAtStart.positionKm, result.position);
-      }
+      const result = stateAt(satrec, start);
+      if (result) currentDist = vectorDistance(primaryAtStart.positionKm, result.positionKm);
     }
 
     let closestLatitudeDeg: number | null = null;
     let closestLongitudeDeg: number | null = null;
     let closestAltitudeKm: number | null = null;
-    const closestAt = new Date(bestAtMs);
+    const closestAt = new Date(encounter.atMs);
     const closestResult = propagate(satrec, closestAt);
     if (
       closestResult &&
@@ -351,8 +457,8 @@ export function scanRendezvous(
       name: record.OBJECT_NAME,
       groupId: secondary.groupId,
       closestAt: closestAt.toISOString(),
-      missDistanceKm: bestDist,
-      relativeSpeedKmS: bestRel,
+      missDistanceKm: encounter.distanceKm,
+      relativeSpeedKmS: encounter.relativeSpeedKmS,
       currentDistanceKm: Number.isFinite(currentDist) ? currentDist : null,
       closestLatitudeDeg,
       closestLongitudeDeg,

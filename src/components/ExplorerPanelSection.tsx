@@ -44,8 +44,9 @@ type PanelSectionProps = {
   className: string;
   title: ReactNode;
   label: string;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  /** Omitted when the panel is not collapsible (drawer pages, inspector). */
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
   t: Copy;
   actions?: ReactNode;
   children: ReactNode;
@@ -53,20 +54,21 @@ type PanelSectionProps = {
 
 /**
  * Shared collapsible panel chrome. `actions` renders inside the title row's
- * action group; panels without actions keep the toggle at the row edge.
+ * action group; panels without actions keep the toggle at the row edge. A
+ * panel with no `onToggle` is not collapsible, so it renders no toggle at all.
  */
 export function PanelSection({
   panelId,
   className,
   title,
   label,
-  collapsed,
+  collapsed = false,
   onToggle,
   t,
   actions,
   children
 }: PanelSectionProps) {
-  const toggle = (
+  const toggle = onToggle ? (
     <PanelToggleButton
       panelId={panelId}
       label={label}
@@ -74,7 +76,7 @@ export function PanelSection({
       onToggle={onToggle}
       t={t}
     />
-  );
+  ) : null;
 
   return (
     <section className={clsx("panel", className, collapsed && "collapsed")}>

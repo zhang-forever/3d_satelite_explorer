@@ -2,11 +2,18 @@
  * Earth geometry, vector helpers, sun/shadow model, and OMM element-set
  * interpretation (epoch parsing, classification, SGP4 record construction).
  */
-import { json2satrec } from "satellite.js";
+import { eciToEcf, gstime, json2satrec } from "satellite.js";
 
-import type { ObjectClass, OmmRecord } from "./orbit-types";
+import type {
+  KeplerianSummary,
+  ObjectClass,
+  OmmRecord,
+  OrbitRegime
+} from "./orbit-types";
 
 export const EARTH_RADIUS_KM = 6378.137;
+/** Earth's sidereal rotation rate, rad/s. */
+export const EARTH_ROTATION_RAD_PER_SEC = 7.292115e-5;
 
 export type Vector3 = { x: number; y: number; z: number };
 
@@ -36,6 +43,25 @@ export function toScenePosition(ecfKm: Vector3) {
   };
 }
 
+/**
+ * Rotate an ECI state into the Earth-fixed frame, including the Earth-rotation
+ * term so the result is the velocity relative to the ground (a GEO satellite
+ * reads ~0). Returns km/s in ECF axes.
+ */
+export function eciVelocityToEcf(posEciKm: Vector3, velEciKmS: Vector3, gmst: number): Vector3 {
+  const cos = Math.cos(gmst);
+  const sin = Math.sin(gmst);
+  const xEcf = posEciKm.x * cos + posEciKm.y * sin;
+  const yEcf = -posEciKm.x * sin + posEciKm.y * cos;
+  const vxRot = velEciKmS.x * cos + velEciKmS.y * sin;
+  const vyRot = -velEciKmS.x * sin + velEciKmS.y * cos;
+  return {
+    x: vxRot + EARTH_ROTATION_RAD_PER_SEC * yEcf,
+    y: vyRot - EARTH_ROTATION_RAD_PER_SEC * xEcf,
+    z: velEciKmS.z
+  };
+}
+
 export function isFiniteVector(vector: Vector3) {
   return Number.isFinite(vector.x) && Number.isFinite(vector.y) && Number.isFinite(vector.z);
 }
@@ -55,6 +81,17 @@ export function sunDirectionEci(date: Date) {
     y: Math.cos(epsilon) * Math.sin(lambda),
     z: Math.sin(epsilon) * Math.sin(lambda)
   };
+}
+
+/** Sun direction in the Earth-fixed scene basis, unit length. */
+export function sunDirectionScene(date: Date): Vector3 {
+  const ecf = eciToEcf(sunDirectionEci(date), gstime(date));
+  const x = ecf.x;
+  const y = ecf.z;
+  const z = -ecf.y;
+  const length = Math.sqrt(x * x + y * y + z * z);
+  if (!Number.isFinite(length) || length === 0) return { x: 0, y: 0, z: 0 };
+  return { x: x / length, y: y / length, z: z / length };
 }
 
 export function isInEarthShadow(
@@ -151,5 +188,51 @@ export function altitudeRangeKm(record: OmmRecord) {
   return {
     minKm: a * (1 - ecc) - EARTH_RADIUS_KM,
     maxKm: a * (1 + ecc) - EARTH_RADIUS_KM
+  };
+}
+
+export function orbitRegime(record: OmmRecord): OrbitRegime {
+  const range = altitudeRangeKm(record);
+  const ecc = Number(record.ECCENTRICITY);
+  if (Number.isFinite(ecc) && ecc >= 0.25) return "HEO";
+  if (range) {
+    const inGeoBand = range.minKm >= 33_000 && range.maxKm <= 39_000;
+    const meanMotion = Number(record.MEAN_MOTION);
+    const geoRate = Number.isFinite(meanMotion) && Math.abs(meanMotion - 1) <= 0.15;
+    if (inGeoBand || geoRate) return "GEO";
+    if (range.maxKm <= 2_000) return "LEO";
+  }
+  return "MEO";
+}
+
+export function keplerianSummary(record: OmmRecord): KeplerianSummary | null {
+  const range = altitudeRangeKm(record);
+  if (!range) return null;
+  const meanMotion = Number(record.MEAN_MOTION);
+  const eccentricity = Number(record.ECCENTRICITY);
+  const inclinationDeg = Number(record.INCLINATION);
+  const raanDeg = Number(record.RA_OF_ASC_NODE);
+  const argOfPericenterDeg = Number(record.ARG_OF_PERICENTER);
+  const meanAnomalyDeg = Number(record.MEAN_ANOMALY);
+  if (
+    ![meanMotion, eccentricity, inclinationDeg, raanDeg, argOfPericenterDeg, meanAnomalyDeg].every(
+      Number.isFinite
+    )
+  ) {
+    return null;
+  }
+  const bstar = record.BSTAR === undefined ? Number.NaN : Number(record.BSTAR);
+  return {
+    regime: orbitRegime(record),
+    periodMinutes: orbitalPeriodMinutes(record),
+    apogeeKm: range.maxKm,
+    perigeeKm: range.minKm,
+    inclinationDeg,
+    eccentricity,
+    raanDeg,
+    argOfPericenterDeg,
+    meanAnomalyDeg,
+    meanMotion,
+    bstar: Number.isFinite(bstar) ? bstar : null
   };
 }

@@ -18,7 +18,9 @@ import {
 import {
   dataAgeHours,
   parseOmmEpoch,
+  type KeplerianSummary,
   type OmmRecord,
+  type OrbitRegime,
   type PropagatedObject,
   type RendezvousScanHit
 } from "@/lib/orbit";
@@ -31,10 +33,27 @@ import { PanelSection } from "./ExplorerPanelSection";
 
 export type PrimaryCandidate = { groupId: string; record: OmmRecord };
 
+/** Short passes must not round down to a meaningless "0m". */
+function formatPassDuration(durationSec: number) {
+  const total = Math.max(0, Math.round(durationSec));
+  if (total < 60) return `${total}s`;
+  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`;
+}
+
+const REGIME_LABELS: Record<OrbitRegime, keyof Copy> = {
+  LEO: "regimeLeo",
+  MEO: "regimeMeo",
+  GEO: "regimeGeo",
+  HEO: "regimeHeo"
+};
+
 type AnalysisPanelProps = {
   t: Copy;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
+  compareNoradId?: string | null;
+  onToggleCompare?: (noradId: string) => void;
+  onJumpToTca?: (hit: RendezvousScanHit) => void;
   analysisTab: AnalysisTab;
   onAnalysisTabChange: (tab: AnalysisTab) => void;
   selectedObject: PropagatedObject | null;
@@ -70,8 +89,11 @@ type AnalysisPanelProps = {
 
 export function AnalysisPanel({
   t,
-  collapsed,
+  collapsed = false,
   onToggle,
+  compareNoradId = null,
+  onToggleCompare,
+  onJumpToTca,
   analysisTab,
   onAnalysisTabChange,
   selectedObject,
@@ -303,6 +325,31 @@ export function AnalysisPanel({
                                 ? "—"
                                 : `${formatNumber(hit.currentDistanceKm, 0)} km`}
                             </span>
+                            {onJumpToTca || onToggleCompare ? (
+                              <div className="hit-actions">
+                                {onJumpToTca ? (
+                                  <button
+                                    className="mini-button"
+                                    type="button"
+                                    onClick={() => onJumpToTca(hit)}
+                                  >
+                                    {t.jumpToTca}
+                                  </button>
+                                ) : null}
+                                {onToggleCompare ? (
+                                  <button
+                                    className="mini-button"
+                                    type="button"
+                                    aria-pressed={compareNoradId === hit.noradId}
+                                    onClick={() => onToggleCompare(hit.noradId)}
+                                  >
+                                    {compareNoradId === hit.noradId
+                                      ? t.clearCompare
+                                      : t.compareOrbit}
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         ) : null}
                       </li>
@@ -376,7 +423,7 @@ export function AnalysisPanel({
                           {t.setAt} {azimuthToCompass(pass.endAzimuthDeg)}
                         </span>
                         <span>
-                          {t.duration} {Math.round(pass.durationSec / 60)}m
+                          {t.duration} {formatPassDuration(pass.durationSec)}
                         </span>
                       </div>
                     </li>
@@ -393,9 +440,10 @@ export function AnalysisPanel({
 
 type SelectedPanelProps = {
   t: Copy;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
   selectedObject: PropagatedObject | null;
+  keplerian?: KeplerianSummary | null;
   sceneTime: Date;
   watchlist: string[];
   propagatedCount: number;
@@ -406,9 +454,10 @@ type SelectedPanelProps = {
 
 export function SelectedPanel({
   t,
-  collapsed,
+  collapsed = false,
   onToggle,
   selectedObject,
+  keplerian = null,
   sceneTime,
   watchlist,
   propagatedCount,
@@ -473,6 +522,16 @@ export function SelectedPanel({
               </button>
             </div>
           </div>
+          <div className="selected-badges">
+            <span className={clsx("status-pill", selectedObject.inShadow ? "eclipsed" : "sunlit")}>
+              {selectedObject.inShadow ? t.eclipsed : t.sunlit}
+            </span>
+            {keplerian ? (
+              <span className="status-pill regime">
+                {t[REGIME_LABELS[keplerian.regime]]}
+              </span>
+            ) : null}
+          </div>
           <div className="detail-grid">
             <span>{t.norad}</span>
             <strong>{selectedObject.noradId}</strong>
@@ -499,6 +558,31 @@ export function SelectedPanel({
             <span>{t.trackFrame}</span>
             <strong>{t.inertialTrack}</strong>
           </div>
+          {keplerian ? (
+            <section className="elements-section">
+              <h3 className="elements-title">{t.orbitalElements}</h3>
+              <div className="detail-grid">
+                <span>{t.regime}</span>
+                <strong>{t[REGIME_LABELS[keplerian.regime]]}</strong>
+                <span>{t.orbitPeriod}</span>
+                <strong>{keplerian.periodMinutes.toFixed(1)} min</strong>
+                <span>{t.perigee}</span>
+                <strong>{formatNumber(keplerian.perigeeKm, 0)} km</strong>
+                <span>{t.apogee}</span>
+                <strong>{formatNumber(keplerian.apogeeKm, 0)} km</strong>
+                <span>{t.inclination}</span>
+                <strong>{keplerian.inclinationDeg.toFixed(2)}°</strong>
+                <span>{t.eccentricity}</span>
+                <strong>{keplerian.eccentricity.toFixed(5)}</strong>
+                <span>{t.raan}</span>
+                <strong>{keplerian.raanDeg.toFixed(2)}°</strong>
+                <span>{t.argOfPericenter}</span>
+                <strong>{keplerian.argOfPericenterDeg.toFixed(2)}°</strong>
+                <span>{t.meanAnomaly}</span>
+                <strong>{keplerian.meanAnomalyDeg.toFixed(2)}°</strong>
+              </div>
+            </section>
+          ) : null}
         </>
       ) : !collapsed ? (
         <p className="empty-state">{propagatedCount ? t.noSelection : t.noMatches}</p>

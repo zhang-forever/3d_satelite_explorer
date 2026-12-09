@@ -25,8 +25,8 @@ import { PanelSection } from "./ExplorerPanelSection";
 type CatalogPanelProps = {
   t: Copy;
   locale: Locale;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
   catalogs: CatalogSummary[];
   loadedGroups: Record<string, LoadedGroup>;
   loadingGroups: Record<string, boolean>;
@@ -43,7 +43,7 @@ type CatalogPanelProps = {
 export function CatalogPanel({
   t,
   locale,
-  collapsed,
+  collapsed = false,
   onToggle,
   catalogs,
   loadedGroups,
@@ -184,8 +184,8 @@ export type ClassFilter = "all" | "payload" | "debris" | "rocket" | "unknown";
 
 type FilterPanelProps = {
   t: Copy;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
   classFilter: ClassFilter;
   onClassFilterChange: (value: ClassFilter) => void;
   showDebris: boolean;
@@ -198,7 +198,7 @@ type FilterPanelProps = {
 
 export function FilterPanel({
   t,
-  collapsed,
+  collapsed = false,
   onToggle,
   classFilter,
   onClassFilterChange,
@@ -279,8 +279,8 @@ export function FilterPanel({
 type StatusPanelProps = {
   t: Copy;
   locale: Locale;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
   loadedGroups: Record<string, LoadedGroup>;
   loadErrors: Record<string, string>;
   dataNowMs: number;
@@ -289,7 +289,7 @@ type StatusPanelProps = {
 export function StatusPanel({
   t,
   locale,
-  collapsed,
+  collapsed = false,
   onToggle,
   loadedGroups,
   loadErrors,
@@ -367,8 +367,8 @@ export function StatusPanel({
 
 type WatchlistPanelProps = {
   t: Copy;
-  collapsed: boolean;
-  onToggle: (panelId: CollapsiblePanelId) => void;
+  collapsed?: boolean;
+  onToggle?: (panelId: CollapsiblePanelId) => void;
   watchlist: string[];
   /** Same order as `watchlist`; `null` means the object is not loaded right now. */
   watchlistObjects: Array<PropagatedObject | null>;
@@ -379,7 +379,7 @@ type WatchlistPanelProps = {
 
 export function WatchlistPanel({
   t,
-  collapsed,
+  collapsed = false,
   onToggle,
   watchlist,
   watchlistObjects,
