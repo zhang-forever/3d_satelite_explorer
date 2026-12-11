@@ -1,5 +1,6 @@
 "use client";
 
+import { memo, useState } from "react";
 import clsx from "clsx";
 import {
   ChevronDown,
@@ -25,11 +26,14 @@ import {
   type RendezvousScanHit
 } from "@/lib/orbit";
 import { azimuthToCompass, type PassWindow } from "@/lib/passes";
-import { formatDateTimeShort, formatNumber } from "@/lib/format";
+import { VISIBLE_PASSES_ONLY_KEY } from "@/lib/explorer-types";
+import { formatDateTimeShort, formatNumber } from "@/lib/explorer-utils";
 import type { Copy } from "@/lib/i18n";
 import type { AnalysisTab, CollapsiblePanelId } from "@/lib/explorer-types";
+import { usePersistentState } from "@/hooks/usePersistentState";
 
-import { PanelSection } from "./ExplorerPanelSection";
+import { PanelSection } from "./ExplorerChrome";
+import { PassSkyPlot } from "./PassSkyPlot";
 
 export type PrimaryCandidate = { groupId: string; record: OmmRecord };
 
@@ -87,7 +91,7 @@ type AnalysisPanelProps = {
   passes: PassWindow[];
 };
 
-export function AnalysisPanel({
+export const AnalysisPanel = memo(function AnalysisPanel({
   t,
   collapsed = false,
   onToggle,
@@ -126,6 +130,13 @@ export function AnalysisPanel({
   onRequestLocation,
   passes
 }: AnalysisPanelProps) {
+  const [visibleOnly, setVisibleOnly] = usePersistentState<boolean>(
+    VISIBLE_PASSES_ONLY_KEY,
+    false
+  );
+  const [expandedPassKey, setExpandedPassKey] = useState<string | null>(null);
+  const shownPasses = visibleOnly ? passes.filter((pass) => pass.visible) : passes;
+
   return (
     <PanelSection
       panelId="analysis"
@@ -408,27 +419,59 @@ export function AnalysisPanel({
               ) : passes.length === 0 ? (
                 <p className="empty-state">{t.noPasses}</p>
               ) : (
-                <ul className="pass-list">
-                  {passes.map((pass) => (
-                    <li key={pass.startAt} className="pass-row">
-                      <div className="pass-row-head">
-                        <strong>{formatDateTimeShort(pass.startAt)}</strong>
-                        <span>{Math.round(pass.peakElevationDeg)} deg</span>
-                      </div>
-                      <div className="pass-row-body">
-                        <span>
-                          {t.riseAt} {azimuthToCompass(pass.startAzimuthDeg)}
-                        </span>
-                        <span>
-                          {t.setAt} {azimuthToCompass(pass.endAzimuthDeg)}
-                        </span>
-                        <span>
-                          {t.duration} {formatPassDuration(pass.durationSec)}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <label className="window-row visible-only-row">
+                    <span>{t.visiblePassesOnly}</span>
+                    <input
+                      type="checkbox"
+                      checked={visibleOnly}
+                      onChange={(event) => setVisibleOnly(event.target.checked)}
+                    />
+                  </label>
+                  {shownPasses.length === 0 ? (
+                    <p className="empty-state">{t.noPasses}</p>
+                  ) : (
+                    <ul className="pass-list">
+                      {shownPasses.map((pass) => {
+                        const expanded = expandedPassKey === pass.startAt;
+                        return (
+                          <li key={pass.startAt} className="pass-row">
+                            <button
+                              type="button"
+                              className="pass-row-head as-button"
+                              aria-expanded={expanded}
+                              onClick={() =>
+                                setExpandedPassKey(expanded ? null : pass.startAt)
+                              }
+                            >
+                              <strong>{formatDateTimeShort(pass.startAt)}</strong>
+                              <span className="pass-row-head-meta">
+                                {pass.visible ? (
+                                  <span className="status-pill visible-badge">
+                                    {t.visiblePass}
+                                  </span>
+                                ) : null}
+                                <span>{Math.round(pass.peakElevationDeg)} deg</span>
+                              </span>
+                            </button>
+                            <div className="pass-row-body">
+                              <span>
+                                {t.riseAt} {azimuthToCompass(pass.startAzimuthDeg)}
+                              </span>
+                              <span>
+                                {t.setAt} {azimuthToCompass(pass.endAzimuthDeg)}
+                              </span>
+                              <span>
+                                {t.duration} {formatPassDuration(pass.durationSec)}
+                              </span>
+                            </div>
+                            {expanded ? <PassSkyPlot pass={pass} t={t} /> : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -436,7 +479,7 @@ export function AnalysisPanel({
       ) : null}
     </PanelSection>
   );
-}
+});
 
 type SelectedPanelProps = {
   t: Copy;

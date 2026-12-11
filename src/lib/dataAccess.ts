@@ -1,4 +1,4 @@
-import { CATALOGS } from "@/lib/catalogs";
+import { CATALOGS, CUSTOM_CATALOG, type CatalogDefinition } from "@/lib/catalogs";
 
 export const IS_SNAPSHOT_MODE = process.env.NEXT_PUBLIC_DATA_MODE === "snapshot";
 
@@ -24,9 +24,15 @@ const snapshotGroupIds = new Set(
     .split(",").map((id) => id.trim()).filter(Boolean)
 );
 
-/** A static export only advertises groups included in its published snapshot. */
-export const AVAILABLE_CATALOGS = IS_SNAPSHOT_MODE
-  ? CATALOGS.filter((catalog) => snapshotGroupIds.has(catalog.id)) : CATALOGS;
+/**
+ * Catalog picker order. `custom` is local-only and sits first so a user import
+ * wins `dedupeByNorad` over the same NORAD id from a remote group, in live and
+ * snapshot mode alike.
+ */
+export const AVAILABLE_CATALOGS: CatalogDefinition[] = [
+  CUSTOM_CATALOG,
+  ...(IS_SNAPSHOT_MODE ? CATALOGS.filter((catalog) => snapshotGroupIds.has(catalog.id)) : CATALOGS)
+];
 
 export function publicAssetUrl(path: string) {
   return `${basePath}/${path.replace(/^\/+/, "")}`;
@@ -37,6 +43,9 @@ export function catalogsDataUrl() {
 }
 
 export function groupDataUrl(groupId: string, forceRefresh = false) {
+  if (groupId === CUSTOM_CATALOG.id) {
+    throw new Error("The custom catalog is stored locally and has no data URL");
+  }
   if (!AVAILABLE_CATALOGS.some((catalog) => catalog.id === groupId)) {
     throw new Error(`Catalog is unavailable in this release: ${groupId}`);
   }

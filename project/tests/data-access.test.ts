@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CATALOGS } from "@/lib/catalogs";
+import { CATALOGS, CUSTOM_CATALOG } from "@/lib/catalogs";
 
 describe("data source URLs and available catalogs", () => {
   beforeEach(() => {
@@ -10,13 +10,18 @@ describe("data source URLs and available catalogs", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("keeps the existing API URLs and every catalog in Node mode", async () => {
+  it("keeps the existing API URLs and puts the virtual custom catalog first in Node mode", async () => {
     const source = await import("@/lib/dataAccess");
     expect(source.IS_SNAPSHOT_MODE).toBe(false);
     expect(source.catalogsDataUrl()).toBe("/api/catalogs");
     expect(source.groupDataUrl("active")).toBe("/api/gp?group=active");
     expect(source.groupDataUrl("active", true)).toBe("/api/gp?group=active&refresh=1");
-    expect(source.AVAILABLE_CATALOGS.map((catalog) => catalog.id)).toEqual(CATALOGS.map((catalog) => catalog.id));
+    expect(source.AVAILABLE_CATALOGS[0]).toMatchObject({ id: "custom", color: "#e879f9", virtual: true, custom: true });
+    expect(source.AVAILABLE_CATALOGS[0]).toEqual(CUSTOM_CATALOG);
+    expect(source.AVAILABLE_CATALOGS.slice(1).map((catalog) => catalog.id))
+      .toEqual(CATALOGS.map((catalog) => catalog.id));
+    // The virtual group is local-only: it must never produce a fetch URL.
+    expect(() => source.groupDataUrl("custom")).toThrow("stored locally");
   });
 
   it("prefixes API and texture URLs when Node is hosted under a base path", async () => {
@@ -34,7 +39,7 @@ describe("data source URLs and available catalogs", () => {
     expect(source.IS_SNAPSHOT_MODE).toBe(true);
     expect(source.catalogsDataUrl()).toBe("/3d_satelite_explorer/data/catalogs.json");
     expect(source.groupDataUrl("active")).toBe("/3d_satelite_explorer/data/gp/active.json");
-    expect(source.AVAILABLE_CATALOGS.map((catalog) => catalog.id)).toEqual(["active", "stations"]);
+    expect(source.AVAILABLE_CATALOGS.map((catalog) => catalog.id)).toEqual(["custom", "active", "stations"]);
     expect(() => source.groupDataUrl("starlink")).toThrow("unavailable in this release");
   });
 
@@ -42,7 +47,7 @@ describe("data source URLs and available catalogs", () => {
     vi.stubEnv("NEXT_PUBLIC_DATA_MODE", "snapshot");
     vi.stubEnv("NEXT_PUBLIC_SNAPSHOT_GROUPS", "stations, unknown, stations");
     const source = await import("@/lib/dataAccess");
-    expect(source.AVAILABLE_CATALOGS.map((catalog) => catalog.id)).toEqual(["stations"]);
+    expect(source.AVAILABLE_CATALOGS.map((catalog) => catalog.id)).toEqual(["custom", "stations"]);
     expect(source.groupDataUrl("stations")).toBe("/data/gp/stations.json");
     expect(() => source.groupDataUrl("active")).toThrow("unavailable in this release");
   });

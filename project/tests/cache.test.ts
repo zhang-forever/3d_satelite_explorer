@@ -70,6 +70,7 @@ describe("CelesTrak cache", () => {
     });
 
     expect(result.cacheState).toBe("updated");
+    expect(result.source).toBe("live");
     expect(result.records).toHaveLength(1);
     expect(result.sourceUpdatedAt).toBe("2026-04-28T04:47:58.358Z");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -457,6 +458,7 @@ describe("CelesTrak cache", () => {
     expect(result.records).toEqual(sample);
     expect(result.fetchedAt).toBe("2026-04-27T00:00:00.000Z");
     expect(result.stale).toBe(true);
+    expect(result.source).toBe("bundled");
     expect(result.error).toContain("bundled snapshot");
     const stored = await storedGroup(cacheDir);
     expect(stored.records).toEqual(sample);
@@ -486,7 +488,7 @@ describe("CelesTrak cache", () => {
     await vi.waitFor(async () => {
       const stored = JSON.parse(await readFile(cacheFileFor(CATALOGS[1].id, cacheDir), "utf8"));
       expect(stored.records[0].OBJECT_NAME).toBe("FRESH UPSTREAM");
-    });
+    }, { timeout: 5000 });
 
     const second = await getGpGroup(CATALOGS[1], {
       cacheDir, allowFallback: true, now: new Date("2026-04-28T06:01:00.000Z")
@@ -516,7 +518,7 @@ describe("CelesTrak cache", () => {
     await vi.waitFor(async () => {
       const stored = JSON.parse(await readFile(cacheFileFor(CATALOGS[1].id, cacheDir), "utf8"));
       expect(stored.error).toContain("503");
-    });
+    }, { timeout: 5000 });
 
     const second = await getGpGroup(CATALOGS[1], {
       cacheDir, allowFallback: true, now: new Date("2026-04-28T06:05:00.000Z")

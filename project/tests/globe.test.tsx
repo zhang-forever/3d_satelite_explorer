@@ -3,9 +3,33 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import GlobeScene from "@/components/GlobeScene";
-import { sunDirectionScene, type PropagatedObject } from "@/lib/orbit";
+import { ATMOSPHERE_FRAGMENT, createGlobeEnvironment } from "@/components/globe/environment";
+import {
+  ALTITUDE_REGIME_COLORS,
+  SHADOW_MODE_COLORS,
+  approxCircularPeriodMinutes,
+  colorFor,
+  createGlowLayer,
+  ensureGlowCapacity,
+  shadowDim
+} from "@/components/globe/glow";
+import { createGroup, ensureCapacity, extrapolationSeconds } from "@/components/globe/instancing";
+import { MODEL_KEYS, resolveModelKey } from "@/components/globe/models";
+import { ensureLineCapacity } from "@/components/globe/overlays";
+import { OBJECT_CLASS_COLORS, sunDirectionScene, type PropagatedObject } from "@/lib/orbit";
+import { SceneStore } from "@/lib/sceneStore";
+import type { RecordMeta } from "@/lib/explorer-types";
 
-const rendererSpies = vi.hoisted(() => ({ render: vi.fn(), dispose: vi.fn() }));
+const state = vi.hoisted(() => ({
+  render: vi.fn(),
+  dispose: vi.fn(),
+  controls: [] as Array<{ autoRotate: boolean; update: ReturnType<typeof vi.fn> }>,
+  loader: {
+    skipNight: false,
+    loaded: [] as Array<{ url: string; texture: unknown }>
+  }
+}));
+
 vi.mock("three", async (importOriginal) => {
   const actual = await importOriginal<typeof import("three")>();
   return {
@@ -14,13 +38,16 @@ vi.mock("three", async (importOriginal) => {
       domElement = document.createElement("canvas");
       setPixelRatio() {}
       setSize() {}
-      render = rendererSpies.render;
-      dispose = rendererSpies.dispose;
+      render = state.render;
+      dispose = state.dispose;
     },
     TextureLoader: class {
-      load(_url: string, onLoad: (texture: THREE.Texture) => void) {
+      load(url: string, onLoad?: (texture: THREE.Texture) => void) {
         const texture = new actual.Texture();
-        onLoad(texture);
+        state.loader.loaded.push({ url, texture });
+        if (!(state.loader.skipNight && url.includes("earth_night_2048"))) {
+          onLoad?.(texture);
+        }
         return texture;
       }
     }
@@ -37,13 +64,14 @@ vi.mock("three/examples/jsm/controls/OrbitControls.js", async () => {
       autoRotateSpeed = 0;
       enableDamping = true;
       dampingFactor = 0;
-      constructor(camera: { lookAt: (x: number, y: number, z: number) => void }) {
-        camera.lookAt(0, 0, 0);
-        this.camera = camera;
-      }
       camera: { lookAt: (x: number, y: number, z: number) => void };
-      update() {
+      update = vi.fn(() => {
         this.camera.lookAt(this.target.x, this.target.y, this.target.z);
+      });
+      constructor(camera: { lookAt: (x: number, y: number, z: number) => void }) {
+        this.camera = camera;
+        camera.lookAt(0, 0, 0);
+        state.controls.push(this);
       }
       dispose() {}
     }
@@ -87,8 +115,8 @@ function openingCameraPosition(sceneTime: Date) {
 describe("globe live selection and resource cleanup", () => {
   let frameCallback: FrameRequestCallback;
   beforeEach(() => {
-    rendererSpies.render.mockClear();
-    rendererSpies.dispose.mockClear();
+    state.render.mockClear();
+    state.dispose.mockClear();
     vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
       frameCallback = callback;
       return 1;
@@ -111,7 +139,7 @@ describe("globe live selection and resource cleanup", () => {
 
   function currentScene() {
     act(() => frameCallback(0));
-    return rendererSpies.render.mock.calls.at(-1)![0] as THREE.Scene;
+    return state.render.mock.calls.at(-1)![0] as THREE.Scene;
   }
 
   function instanceScale(mesh: THREE.InstancedMesh, index = 0) {
@@ -158,8 +186,10 @@ describe("globe live selection and resource cleanup", () => {
     const scene = currentScene();
     const payload = scene.children.find((child) => child instanceof THREE.InstancedMesh)! as THREE.InstancedMesh;
     expect((payload.material as THREE.MeshBasicMaterial).color.getHex()).toBe(0xffffff);
-    // Per-instance velocity is allocated alongside the instance matrix.
-    expect(payload.geometry.getAttribute("aVelocity")).toBeDefined();
+    // Per-instance motion endpoints are allocated alongside the instance matrix.
+    expect(payload.geometry.getAttribute("aVelA")).toBeDefined();
+    expect(payload.geometry.getAttribute("aPosB")).toBeDefined();
+    expect(payload.geometry.getAttribute("aVelB")).toBeDefined();
   });
 
   it("disposes the previous instance geometry when the buffer grows", () => {
@@ -195,7 +225,7 @@ describe("globe live selection and resource cleanup", () => {
     view.unmount();
     expect(disposeInstance).toHaveBeenCalledOnce();
     expect(disposeTexture).toHaveBeenCalledOnce();
-    expect(rendererSpies.dispose).toHaveBeenCalledOnce();
+    expect(state.dispose).toHaveBeenCalledOnce();
   });
 
   it("restores the amber selection glow when leaving the chase view", () => {
@@ -236,6 +266,100 @@ describe("globe live selection and resource cleanup", () => {
     expect(colors[0]).toBeCloseTo(amber.r, 5);
     expect(colors[1]).toBeCloseTo(amber.g, 5);
     expect(colors[2]).toBeCloseTo(amber.b, 5);
+  });
+
+  it("packs the store's visible records into the GPU buffers", () => {
+    const store = new SceneStore();
+    const meta: RecordMeta[] = [1, 2].map((index) => ({
+      id: String(index),
+      name: `TEST ${index}`,
+      objectId: null,
+      noradId: String(index),
+      epoch: "2026-09-30T00:00:00Z",
+      objectType: "payload",
+      groupId: "active",
+      regime: "LEO",
+      inclinationDeg: 51.6,
+      isSso: false,
+      launchYear: null
+    }));
+    store.setCatalogRecords(meta);
+    render(
+      <GlobeScene store={store} selectedId={null} track={[]} onSelect={vi.fn()} sceneTime={new Date()} />
+    );
+    // No worker reply yet: every record is invalid, so nothing is drawn.
+    let scene = currentScene();
+    let mesh = scene.children.find((child) => child instanceof THREE.InstancedMesh)! as THREE.InstancedMesh;
+    expect(mesh.count).toBe(0);
+
+    act(() =>
+      store.applyWorkerSnapshot({
+        requestId: 1,
+        version: 1,
+        atMs: 1_000,
+        scene: new Float32Array([1.1, 0, 0, 0, 1.2, 0]),
+        ecf: new Float32Array(6),
+        geo: new Float32Array([0, 0, 420, 0, 0, 430]),
+        speed: new Float32Array([7.6, 7.6]),
+        flags: new Uint8Array([1, 1])
+      })
+    );
+
+    scene = currentScene();
+    mesh = scene.children.find((child) => child instanceof THREE.InstancedMesh)! as THREE.InstancedMesh;
+    expect(mesh.count).toBe(2);
+    const matrix = mesh.instanceMatrix.array as Float32Array;
+    // Endpoint A is the instance translation; both replies collapsed to B here.
+    expect(matrix[12]).toBeCloseTo(1.1);
+    expect(matrix[16 + 13]).toBeCloseTo(1.2);
+  });
+
+  it("grows the glow buffers past the initial capacity in live store mode", () => {
+    // More visible records than the 1,024-slot initial allocation: the glow
+    // layer (and the GPU pick ids that share its geometry) must grow with the
+    // instanced meshes instead of silently dropping every dot past slot 1,024.
+    const store = new SceneStore();
+    const count = 1100;
+    store.setCatalogRecords(Array.from({ length: count }, (_, index) => ({
+      id: String(index),
+      name: `TEST ${index}`,
+      objectId: null,
+      noradId: String(index),
+      epoch: "2026-09-30T00:00:00Z",
+      objectType: "payload",
+      groupId: "active",
+      regime: "LEO",
+      inclinationDeg: 51.6,
+      isSso: false,
+      launchYear: null
+    })));
+    render(
+      <GlobeScene store={store} selectedId={null} track={[]} onSelect={vi.fn()} sceneTime={new Date()} />
+    );
+    currentScene();
+
+    const geo = new Float32Array(count * 3);
+    for (let index = 0; index < count; index += 1) geo[index * 3 + 2] = 420;
+    act(() =>
+      store.applyWorkerSnapshot({
+        requestId: 1,
+        version: 1,
+        atMs: 1_000,
+        scene: new Float32Array(count * 3),
+        ecf: new Float32Array(count * 3),
+        geo,
+        speed: new Float32Array(count),
+        flags: new Uint8Array(count).fill(1)
+      })
+    );
+
+    const scene = currentScene();
+    const glow = scene.children.find(
+      (child) => child instanceof THREE.Points && child.material instanceof THREE.ShaderMaterial
+    )! as THREE.Points;
+    expect(glow.geometry.getAttribute("position").count).toBeGreaterThanOrEqual(count);
+    // The layer's own geometry is the one attached to the Points object.
+    expect(glow.geometry.drawRange.count).toBe(count);
   });
 
   it("patches only the changed instances when the selection moves", () => {
@@ -377,5 +501,355 @@ describe("globe live selection and resource cleanup", () => {
     scene = currentScene();
     expect(instanceScale(mesh, 0)).toBe(1);
     expect(trackLine.visible).toBe(true);
+  });
+});
+
+describe("Earth-fixed scene", () => {
+  let frames: Map<number, FrameRequestCallback>;
+  let nextFrame: number;
+
+  beforeEach(() => {
+    frames = new Map();
+    nextFrame = 0;
+    state.render.mockClear();
+    state.controls.length = 0;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      beginPath() {}, arc() {}, stroke() {}
+    } as unknown as CanvasRenderingContext2D);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function advanceFrames(count: number) {
+    act(() => {
+      for (let i = 0; i < count; i += 1) {
+        const pending = [...frames.values()];
+        frames.clear();
+        pending.forEach((callback) => callback(i * 1000 / 60));
+      }
+    });
+  }
+
+  it("keeps geography aligned with the observer across frames, time jumps and camera rotation", () => {
+    const props = {
+      objects: [], selectedId: null, track: [], onSelect: vi.fn(),
+      observer: { latitudeDeg: 40, longitudeDeg: 116.4 },
+      sceneTime: new Date("2026-10-05T12:00:00Z"), autoRotate: false
+    };
+    const view = render(<GlobeScene {...props} />);
+    advanceFrames(1);
+    const scene = state.render.mock.calls[0][0] as THREE.Scene;
+    const earth = scene.children.find((child) => child instanceof THREE.Mesh &&
+      child.geometry instanceof THREE.SphereGeometry && child.geometry.parameters.radius === 1)!;
+    const observer = scene.children.find((child) => child.renderOrder === 2)!;
+    const initialRotation = earth.quaternion.clone();
+    const initialObserver = observer.position.clone();
+
+    advanceFrames(120);
+    expect(earth.quaternion.equals(initialRotation)).toBe(true);
+    expect(observer.position.equals(initialObserver)).toBe(true);
+    expect(state.controls[0].autoRotate).toBe(false);
+
+    view.rerender(<GlobeScene {...props} autoRotate sceneTime={new Date("2026-10-05T18:00:00Z")} />);
+    advanceFrames(120);
+    expect(earth.quaternion.equals(initialRotation)).toBe(true);
+    expect(observer.position.equals(initialObserver)).toBe(true);
+    expect(state.controls[0].autoRotate).toBe(true);
+    expect(state.controls[0].update).toHaveBeenCalledTimes(241);
+  });
+});
+
+function modelObject(overrides: Partial<PropagatedObject> = {}): PropagatedObject {
+  return {
+    id: "1",
+    name: "TEST OBJECT",
+    objectId: null,
+    noradId: "1",
+    epoch: "2026-01-01T00:00:00Z",
+    latitude: 0,
+    longitude: 0,
+    altitudeKm: 500,
+    speedKmS: 7.6,
+    positionKm: { x: 6378 + 500, y: 0, z: 0 },
+    scene: { x: 1.1, y: 0, z: 0 },
+    error: null,
+    objectType: "payload",
+    groupId: "active",
+    inShadow: false,
+    ...overrides
+  };
+}
+
+describe("resolveModelKey", () => {
+  it("keeps Tianhe (48274) on the station model, not Starlink", () => {
+    expect(resolveModelKey(modelObject({ noradId: "48274", name: "TIANHE CORE MODULE" }))).toBe(
+      MODEL_KEYS.iss
+    );
+  });
+
+  it("keeps the ISS on the station model", () => {
+    expect(resolveModelKey(modelObject({ noradId: "25544", name: "ISS (ZARYA)" }))).toBe(MODEL_KEYS.iss);
+    expect(resolveModelKey(modelObject({ noradId: "90000", name: "CSS (TIANHE)" }))).toBe(MODEL_KEYS.iss);
+  });
+
+  it("only treats the Starlink name as Starlink", () => {
+    expect(resolveModelKey(modelObject({ noradId: "45713", name: "STARLINK-1043" }))).toBe(
+      MODEL_KEYS.starlink
+    );
+  });
+
+  it("no longer hijacks other 43000-49999 payloads as Starlink", () => {
+    for (const name of ["GPS BIIR-2 (PRN 13)", "ONEWEB-0012", "GALILEO 5", "BEIDOU-3 M1", "PLANET LABS"]) {
+      expect(resolveModelKey(modelObject({ noradId: "45854", name }))).toBe(MODEL_KEYS.genericPayload);
+    }
+  });
+
+  it("classifies debris deterministically and rockets explicitly", () => {
+    const debris = modelObject({ id: "debris-a", objectType: "debris", noradId: "40000" });
+    expect(resolveModelKey(debris)).toBe(resolveModelKey({ ...debris }));
+    expect(Object.values(MODEL_KEYS)).toContain(resolveModelKey(debris));
+    expect(resolveModelKey(modelObject({ objectType: "rocket" }))).toBe(MODEL_KEYS.rocket);
+    expect(resolveModelKey(modelObject({ objectType: "unknown" }))).toBe(MODEL_KEYS.unknown);
+  });
+});
+
+describe("colorFor", () => {
+  it("uses the catalog hue in group mode", () => {
+    expect(colorFor(modelObject({ groupId: "stations" })).toLowerCase()).toBe("#fbbf24");
+  });
+
+  it("gives the virtual custom catalog its own hue in group mode", () => {
+    expect(colorFor(modelObject({ groupId: "custom" }), "group")).toBe("#e879f9");
+  });
+
+  it("falls back to the class hue when the catalog is unknown", () => {
+    expect(colorFor(modelObject({ groupId: "not-a-catalog" }), "group")).toBe(
+      OBJECT_CLASS_COLORS.payload
+    );
+  });
+
+  it("uses the object class in class mode", () => {
+    expect(colorFor(modelObject({ objectType: "debris" }), "class")).toBe(OBJECT_CLASS_COLORS.debris);
+  });
+
+  it("classifies altitude bands in altitude mode", () => {
+    expect(colorFor(modelObject({ altitudeKm: 420 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.LEO);
+    expect(colorFor(modelObject({ altitudeKm: 2000 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.LEO);
+    expect(colorFor(modelObject({ altitudeKm: 2001 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.MEO);
+    expect(colorFor(modelObject({ altitudeKm: 20200 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.MEO);
+    expect(colorFor(modelObject({ altitudeKm: 33000 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.GEO);
+    expect(colorFor(modelObject({ altitudeKm: 39000 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.GEO);
+    expect(colorFor(modelObject({ altitudeKm: 39001 }), "altitude")).toBe(ALTITUDE_REGIME_COLORS.HEO);
+  });
+
+  it("distinguishes sunlit and eclipsed in shadow mode without extra dimming", () => {
+    expect(colorFor(modelObject({ inShadow: false }), "shadow")).toBe(SHADOW_MODE_COLORS.sunlit);
+    expect(colorFor(modelObject({ inShadow: true }), "shadow")).toBe(SHADOW_MODE_COLORS.eclipsed);
+    expect(shadowDim("shadow")).toBe(1);
+    expect(shadowDim("group")).toBeLessThan(1);
+  });
+});
+
+describe("extrapolationSeconds", () => {
+  it("is zero while paused", () => {
+    expect(extrapolationSeconds(0.5, 0)).toBe(0);
+  });
+
+  it("fills real elapsed time at normal speeds", () => {
+    expect(extrapolationSeconds(0.4, 1)).toBeCloseTo(0.4, 10);
+    expect(extrapolationSeconds(5, 1)).toBeCloseTo(1.25, 10);
+  });
+
+  it("caps high playback so LEO chords never overshoot the orbit", () => {
+    expect(extrapolationSeconds(1, 60)).toBe(15);
+    expect(extrapolationSeconds(1, 600)).toBe(15);
+    expect(extrapolationSeconds(-3, 10)).toBe(0);
+  });
+});
+
+describe("approxCircularPeriodMinutes", () => {
+  it("matches a low-Earth orbit and rejects invalid altitudes", () => {
+    const iss = approxCircularPeriodMinutes(420);
+    expect(iss).toBeGreaterThan(90);
+    expect(iss).toBeLessThan(95);
+    expect(approxCircularPeriodMinutes(0)).toBe(0);
+    expect(approxCircularPeriodMinutes(Number.NaN)).toBe(0);
+  });
+});
+
+/** A compiled-shader stand-in: the real chunk sources with empty uniform slots. */
+function fakeShader() {
+  return {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.phong.vertexShader,
+    fragmentShader: THREE.ShaderLib.phong.fragmentShader
+  };
+}
+
+function nightTexture() {
+  return state.loader.loaded.find((entry) => entry.url.includes("earth_night_2048"))
+    ?.texture as THREE.Texture;
+}
+
+describe("globe night-side city lights", () => {
+  beforeEach(() => {
+    state.loader.loaded.length = 0;
+  });
+
+  afterEach(() => {
+    state.loader.skipNight = false;
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the phong albedo, normal and specular maps while adding the night map", () => {
+    const env = createGlobeEnvironment(new Date("2026-10-05T12:00:00Z"));
+    expect(env.earthMat).toBeInstanceOf(THREE.MeshPhongMaterial);
+    expect(env.earthMat.map).toBeTruthy();
+    expect(env.earthMat.normalMap).toBeTruthy();
+    expect(env.earthMat.specularMap).toBeTruthy();
+    expect(env.textures).toContain(nightTexture());
+    // The fallback wash is off once the night texture is available.
+    expect(env.earthMat.emissiveIntensity).toBe(0);
+    env.dispose();
+  });
+
+  it("injects the night map and sun direction into the compiled shader", () => {
+    const sceneTime = new Date("2026-10-05T12:00:00Z");
+    const env = createGlobeEnvironment(sceneTime);
+    const shader = fakeShader();
+    (env.earthMat.onBeforeCompile as (shader: unknown, renderer: unknown) => void)(shader, null);
+
+    expect(shader.uniforms.uNightMap.value).toBe(nightTexture());
+    expect(shader.uniforms.uHasNightMap.value).toBe(1);
+    const sun = sunDirectionScene(sceneTime);
+    const uSunDir = shader.uniforms.uSunDir.value as THREE.Vector3;
+    expect(uSunDir.x).toBeCloseTo(sun.x, 6);
+    expect(uSunDir.y).toBeCloseTo(sun.y, 6);
+    expect(uSunDir.z).toBeCloseTo(sun.z, 6);
+
+    expect(shader.fragmentShader).toContain("uniform sampler2D uNightMap");
+    expect(shader.fragmentShader).toContain("1.0 - smoothstep(-0.15, 0.1");
+    expect(shader.vertexShader).toContain("vNightWorldNormal");
+
+    env.updateSun({ x: 0, y: 0, z: 1 });
+    expect(uSunDir.toArray()).toEqual([0, 0, 1]);
+    env.dispose();
+  });
+
+  it("keeps the cool-blue emissive wash when the night texture fails to load", () => {
+    state.loader.skipNight = true;
+    const env = createGlobeEnvironment(new Date("2026-10-05T12:00:00Z"));
+    const shader = fakeShader();
+    (env.earthMat.onBeforeCompile as (shader: unknown, renderer: unknown) => void)(shader, null);
+
+    expect(shader.uniforms.uHasNightMap.value).toBe(0);
+    expect(env.earthMat.emissiveIntensity).toBeGreaterThan(0);
+    env.dispose();
+  });
+
+  it("disposes the night texture on unmount", () => {
+    const env = createGlobeEnvironment(new Date("2026-10-05T12:00:00Z"));
+    const night = nightTexture();
+    const disposed = vi.fn();
+    night.addEventListener("dispose", disposed);
+    env.dispose();
+    expect(disposed).toHaveBeenCalledOnce();
+  });
+});
+
+/** Mirrors the GLSL limb-normal math so the sign can be checked numerically. */
+function limbNormal(vCenter: THREE.Vector3, rayDir: THREE.Vector3) {
+  const direction = rayDir.clone().normalize();
+  const along = vCenter.dot(direction);
+  const offset = direction.multiplyScalar(along).sub(vCenter);
+  const perp = offset.length();
+  return offset.divideScalar(Math.max(perp, 1e-4));
+}
+
+describe("atmosphere limb normal", () => {
+  it("derives the outward limb offset with a zero-length guard", () => {
+    expect(ATMOSPHERE_FRAGMENT).toContain("rayDir * along - vCenter");
+    expect(ATMOSPHERE_FRAGMENT).toContain("max(perp, 1e-4)");
+  });
+
+  it("faces the sun on the sunlit limb instead of pointing at the centre", () => {
+    const centre = new THREE.Vector3(0, 0, -10);
+    const sunlitLimb = new THREE.Vector3(1, 0, -10).normalize();
+    const normal = limbNormal(centre, sunlitLimb);
+    // A sunlit limb sample must light as day, so the normal and the view
+    // direction to the sun agree.
+    expect(normal.dot(sunlitLimb)).toBeGreaterThan(0);
+    // And it points away from the planet centre, not into it.
+    expect(normal.dot(sunlitLimb.clone().sub(centre))).toBeGreaterThan(0);
+  });
+
+  it("stays finite for a ray through the planet centre", () => {
+    const normal = limbNormal(new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 1));
+    expect(Number.isFinite(normal.x + normal.y + normal.z)).toBe(true);
+    expect(normal.length()).toBe(0);
+  });
+});
+
+describe("instanced buffer growth", () => {
+  it("gives the grown mesh a fresh geometry instead of mutating the old one", () => {
+    const mesh = createGroup("payload", 4);
+    const original = mesh.geometry;
+    const grown = ensureCapacity(mesh, 10);
+
+    expect(grown).not.toBe(mesh);
+    expect(grown.geometry).not.toBe(original);
+    // The clone keeps the exact merged triangle count the globe test asserts.
+    expect(grown.geometry.getAttribute("position").count / 3).toBe(64);
+    // WP1 replaced the single `aVelocity` fill buffer with the dual endpoints;
+    // the grown mesh must still own a full-size copy of each.
+    expect(grown.geometry.getAttribute("aVelA").count).toBe(10);
+    expect(grown.geometry.getAttribute("aPosB").count).toBe(10);
+    expect(grown.geometry.getAttribute("aVelB").count).toBe(10);
+    // The old mesh's buffer is untouched and now solely the caller's to free.
+    expect(original.getAttribute("aVelA").count).toBe(4);
+  });
+
+  it("reallocates the glow geometry and disposes the old one", () => {
+    const layer = createGlowLayer(4);
+    const original = layer.geometry;
+    const disposed = vi.fn();
+    original.addEventListener("dispose", disposed);
+
+    ensureGlowCapacity(layer, 10);
+
+    expect(layer.geometry).not.toBe(original);
+    expect(layer.points.geometry).toBe(layer.geometry);
+    expect(layer.geometry.getAttribute("position").count).toBe(10);
+    expect(disposed).toHaveBeenCalledOnce();
+  });
+
+  it("reallocates a line geometry and disposes the old one", () => {
+    const geometry = new THREE.BufferGeometry();
+    const positions = new THREE.BufferAttribute(new Float32Array(4 * 3), 3);
+    const colors = new THREE.BufferAttribute(new Float32Array(4 * 3), 3);
+    geometry.setAttribute("position", positions);
+    geometry.setAttribute("color", colors);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial());
+    const target = { line, positions, colors };
+    const disposed = vi.fn();
+    geometry.addEventListener("dispose", disposed);
+
+    ensureLineCapacity(target, 10);
+
+    expect(target.line.geometry).not.toBe(geometry);
+    expect(target.positions.count).toBe(10);
+    expect(target.colors!.count).toBe(10);
+    expect(target.line.geometry.getAttribute("color")).toBe(target.colors);
+    expect(disposed).toHaveBeenCalledOnce();
   });
 });

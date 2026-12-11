@@ -16,9 +16,9 @@ import {
   createSatrec,
   eciVelocityToEcf,
   isFiniteVector,
-  isInEarthShadow,
   objectClass,
   orbitalPeriodMinutes,
+  shadowFactor,
   sunDirectionEci,
   toScenePosition,
   vectorMagnitude
@@ -56,6 +56,8 @@ export type PropagationBuffers = {
   speed: Float32Array;
   /** Bitfield per object, see `PROPAGATION_*`. */
   flags: Uint8Array;
+  /** Conical shadow light fraction, `0` umbra … `255` full sunlight. */
+  light: Uint8Array;
 };
 
 export function allocatePropagationBuffers(length: number): PropagationBuffers {
@@ -66,7 +68,8 @@ export function allocatePropagationBuffers(length: number): PropagationBuffers {
     sceneVel: new Float32Array(length * 3),
     geo: new Float32Array(length * 3),
     speed: new Float32Array(length),
-    flags: new Uint8Array(length)
+    flags: new Uint8Array(length),
+    light: new Uint8Array(length)
   };
 }
 
@@ -115,9 +118,11 @@ function writeState(
   sink.geo[i3 + 1] = degreesLong(geodetic.longitude);
   sink.geo[i3 + 2] = geodetic.height;
   sink.speed[index] = speedKmS;
-  sink.flags[index] =
-    PROPAGATION_VALID |
-    (isInEarthShadow(result.position, sunEci) ? PROPAGATION_SHADOW : 0);
+  const light = Math.round(shadowFactor(result.position, sunEci) * 255);
+  sink.light[index] = light;
+  // Keep the binary flag for callers that still switch on it; it now follows
+  // the conical model at the 50 % definition of "in shadow".
+  sink.flags[index] = PROPAGATION_VALID | (light < 128 ? PROPAGATION_SHADOW : 0);
   return true;
 }
 
@@ -214,7 +219,8 @@ export function propagateWithSatrec(
     error: null,
     objectType: precomputedObjectType ?? objectClass(record),
     groupId,
-    inShadow: (singleSink.flags[0] & PROPAGATION_SHADOW) !== 0
+    inShadow: (singleSink.flags[0] & PROPAGATION_SHADOW) !== 0,
+    light: singleSink.light[0] / 255
   };
 }
 
@@ -272,6 +278,7 @@ export function sampleOrbitTrack(record: OmmRecord, start: Date, groupId: string
       continue;
     }
 
+    const light = shadowFactor(result.position, sunEci);
     points.push({
       id: String(record.NORAD_CAT_ID),
       name: record.OBJECT_NAME,
@@ -287,7 +294,8 @@ export function sampleOrbitTrack(record: OmmRecord, start: Date, groupId: string
       error: null,
       objectType: objectClass(record),
       groupId,
-      inShadow: isInEarthShadow(result.position, sunEci)
+      inShadow: light < 0.5,
+      light
     });
   }
   return points;

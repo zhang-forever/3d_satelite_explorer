@@ -1,20 +1,107 @@
+"use client";
+
 /**
- * Chase camera: state, entry move, and the per-frame step that keeps the
- * pivot and the detailed model glued to the followed object. Kept out of
- * `GlobeScene` so the scene file only wires React to the render loop.
+ * Chase camera and render-clock plumbing.
+ *
+ * - `motionAt`/`writeMotion`/`syncFrameMotion`: which point of a worker segment
+ *   the current frame shows, and how that reaches the shared shader uniforms.
+ *   The Hermite math itself lives in `@/lib/motion`.
+ * - `useMeasuredVelocities`: frame-to-frame motion for fixtures and records
+ *   that predate the SGP4 `sceneVel`.
+ * - The chase camera: state, entry move, and the per-frame step that keeps the
+ *   pivot and the detailed model glued to the followed object.
+ *
+ * Kept out of `GlobeScene` so the scene file only wires React to the render
+ * loop.
  */
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
+import type { ClockAnchor } from "@/lib/explorer-types";
+import { motionParameter, sceneTimeAt, type MotionParameter } from "@/lib/motion";
 import type { PropagatedObject } from "@/lib/orbit";
 
-import {
-  MODEL_ATTITUDE,
-  MODEL_VIEW_DISTANCE,
-  extrapolationSeconds,
-  hasVelocity,
-  resolveModelKey,
-  type InstancedIndexEntry
-} from "../GlobeObjects";
+import { hasVelocity, type InstancedIndexEntry, type MotionUniforms } from "./instancing";
+import { MODEL_ATTITUDE, MODEL_VIEW_DISTANCE, resolveModelKey } from "./models";
+
+// ---- render-clock plumbing ------------------------------------------------
+
+/**
+ * Parameters for `now`, measured from the playback clock anchor. `b <= 0`
+ * means no worker segment yet (tests, first frame): the scene then renders
+ * exactly at each object's own position.
+ */
+export function motionAt(
+  clock: ClockAnchor | undefined,
+  a: number,
+  b: number,
+  now: number,
+  timeScale: number
+): MotionParameter {
+  const hasFrames = b > 0;
+  const tR =
+    hasFrames && clock ? sceneTimeAt(clock.sceneMs, clock.perfMs, now, timeScale) : 0;
+  return motionParameter(tR, a, b, hasFrames ? timeScale : 0);
+}
+
+export function writeMotion(uniforms: MotionUniforms, params: MotionParameter) {
+  uniforms.uS.value = params.s;
+  uniforms.uSpan.value = params.h;
+  uniforms.uOverrun.value = params.overrun;
+}
+
+/** One frame of shader motion for the segment the GPU buffers hold. */
+export function syncFrameMotion(
+  scene: { motion: MotionUniforms; motionA: number; motionB: number } | null,
+  clock: ClockAnchor | undefined,
+  now: number,
+  timeScale: number
+) {
+  if (!scene) return;
+  writeMotion(scene.motion, motionAt(clock, scene.motionA, scene.motionB, now, timeScale));
+}
+
+// ---- measured velocities --------------------------------------------------
+
+/**
+ * Frame-to-frame motion of every object, in scene space, for fixtures and
+ * records that predate the SGP4 `sceneVel`. The chase camera only uses it as a
+ * heading hint; SGP4's Earth-fixed velocity stays authoritative when present.
+ */
+export function useMeasuredVelocities(objects: PropagatedObject[]) {
+  const velocityRef = useRef(new Map<string, THREE.Vector3>());
+  const lastScenesRef = useRef(new Map<string, { x: number; y: number; z: number }>());
+
+  useEffect(() => {
+    const previous = lastScenesRef.current;
+    const next = new Map<string, { x: number; y: number; z: number }>();
+    for (const obj of objects) {
+      // Store plain clones: worker writes mutate pooled objects in place, so
+      // keeping the live `scene` reference made every delta read zero.
+      next.set(obj.id, { x: obj.scene.x, y: obj.scene.y, z: obj.scene.z });
+      const before = previous.get(obj.id);
+      if (!before) continue;
+      const dx = obj.scene.x - before.x;
+      const dy = obj.scene.y - before.y;
+      const dz = obj.scene.z - before.z;
+      // Ignore re-renders that merely rebuild the array (positions unchanged):
+      // zeroing the heading would freeze the chase camera's rotation.
+      if (dx * dx + dy * dy + dz * dz < 1e-14) continue;
+      const velocity = velocityRef.current.get(obj.id) ?? new THREE.Vector3();
+      velocity.set(dx, dy, dz);
+      velocityRef.current.set(obj.id, velocity);
+    }
+    lastScenesRef.current = next;
+    // Drop velocities for unloaded ids so the map tracks the live catalog.
+    for (const id of velocityRef.current.keys()) {
+      if (!next.has(id)) velocityRef.current.delete(id);
+    }
+  }, [objects]);
+
+  return velocityRef;
+}
+
+// ---- chase camera ---------------------------------------------------------
 
 /**
  * Chase camera pitch above the orbit plane, in radians. The camera still sits
@@ -47,12 +134,8 @@ export type FollowState = {
   prevUp: THREE.Vector3;
   prevForward: THREE.Vector3;
   chase: boolean;
-  /** Earth-fixed velocity in scene units per second, used to fill between ticks. */
+  /** Earth-fixed velocity in scene units per second, used for the heading. */
   velocity: THREE.Vector3;
-  /** Last snapshot position, to detect a fresh propagation tick. */
-  lastPoint: { x: number; y: number; z: number };
-  /** performance.now() when that snapshot arrived. */
-  snapshotAt: number;
 };
 
 export type FollowView = {
@@ -176,9 +259,7 @@ export function startFollow(
           entry.object.sceneVel!.y,
           entry.object.sceneVel!.z
         )
-      : new THREE.Vector3(),
-    lastPoint: { x: point.x, y: point.y, z: point.z },
-    snapshotAt: options.now
+      : new THREE.Vector3()
   };
 }
 
@@ -203,14 +284,15 @@ const followBasis = new THREE.Matrix4();
 export type StepFollowOptions = {
   now: number;
   dt: number;
-  timeScale: number;
   fallbackVelocity?: THREE.Vector3;
+  /** Hermite position for this frame — the same point the GPU draws. */
+  point: THREE.Vector3;
 };
 
 /**
- * One frame of chase-camera motion. The pivot is extrapolated at 60 FPS from
- * the latest snapshot (`pos + vel * dt`) and eased, so a 1 Hz propagation tick
- * reads as a continuous glide.
+ * One frame of chase-camera motion. The pivot is the interpolated position
+ * supplied by the caller (see `@/lib/motion`), so the chase view, picking and
+ * the drawn instances never disagree about where the body is.
  */
 export function stepFollowCamera(
   state: FollowState,
@@ -219,17 +301,7 @@ export function stepFollowCamera(
   options: StepFollowOptions
 ) {
   const { camera, controls } = view;
-  const point = entry.object.scene;
 
-  // A new propagation snapshot resets the extrapolation clock.
-  if (
-    point.x !== state.lastPoint.x ||
-    point.y !== state.lastPoint.y ||
-    point.z !== state.lastPoint.z
-  ) {
-    state.lastPoint = { x: point.x, y: point.y, z: point.z };
-    state.snapshotAt = options.now;
-  }
   const authoritative = hasVelocity(entry.object.sceneVel);
   if (authoritative) {
     state.velocity.set(entry.object.sceneVel!.x, entry.object.sceneVel!.y, entry.object.sceneVel!.z);
@@ -238,8 +310,7 @@ export function stepFollowCamera(
     state.velocity.set(0, 0, 0);
   }
 
-  const dtSim = extrapolationSeconds((options.now - state.snapshotAt) / 1000, options.timeScale);
-  followPosition.set(point.x, point.y, point.z).addScaledVector(state.velocity, dtSim);
+  followPosition.copy(options.point);
   state.smooth.lerp(followPosition, 1 - Math.exp(-options.dt * 10));
 
   // Local basis: +X orbit normal, +Y local zenith, +Z the direction of travel.

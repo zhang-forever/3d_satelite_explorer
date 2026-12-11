@@ -53,10 +53,18 @@ export type PropagatedObject = {
   scene: { x: number; y: number; z: number };
   /** Earth-fixed velocity in the scene basis (Earth radii per second). */
   sceneVel?: { x: number; y: number; z: number };
+  /**
+   * Previous lookahead snapshot (interpolation endpoint A). Absent on fixtures
+   * and single-snapshot builds, which then render exactly at `scene`.
+   */
+  prevScene?: { x: number; y: number; z: number };
+  prevSceneVel?: { x: number; y: number; z: number };
   error: string | null;
   objectType: ObjectClass;
   groupId: string;
   inShadow: boolean;
+  /** Fraction of the solar disk visible, `0` umbra … `1` full sunlight. */
+  light?: number;
 };
 
 export type ObjectClass = "payload" | "debris" | "rocket" | "unknown";

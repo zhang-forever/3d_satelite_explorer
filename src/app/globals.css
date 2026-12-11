@@ -1,10 +1,8 @@
-/* Global stylesheet entry point. Partials are split by responsibility and
-   imported in cascade order; edit the partial rather than this file. */
+/* Global stylesheet entry point. Three partials in cascade order: base
+   (reset + app layout), panels (panels + navigation chrome), stage (stage,
+   overlays, theme surfaces, focus ring). The theme and focus rules stay in
+   the last partial so they still win over component-level declarations.
+   Edit the partial rather than this file. */
 @import "./styles/base.css";
-@import "./styles/layout.css";
 @import "./styles/panels.css";
 @import "./styles/stage.css";
-@import "./styles/overlays.css";
-@import "./styles/theme.css";
-@import "./styles/navigation.css";
-@import "./styles/a11y.css";

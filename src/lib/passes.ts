@@ -6,13 +6,26 @@ import {
   propagate,
   radiansToDegrees
 } from "satellite.js";
-import { createSatrec, orbitalPeriodMinutes } from "./orbit-elements";
+import {
+  createSatrec,
+  orbitalPeriodMinutes,
+  shadowFactor,
+  sunDirectionEci,
+  sunElevationDeg
+} from "./orbit-elements";
 import type { OmmRecord } from "./orbit-types";
 
 export type ObserverLocation = {
   latitudeDeg: number;
   longitudeDeg: number;
   heightKm?: number;
+};
+
+export type SkyPoint = {
+  azimuthDeg: number;
+  elevationDeg: number;
+  /** True when the satellite is sunlit and the observer sky is dark enough. */
+  visible: boolean;
 };
 
 export type PassWindow = {
@@ -24,6 +37,13 @@ export type PassWindow = {
   startAzimuthDeg: number;
   endAzimuthDeg: number;
   peakAzimuthDeg: number;
+  /** True when at least one sample is both dark-sky and sunlit. */
+  visible?: boolean;
+  visibleStartAt?: string | null;
+  visibleEndAt?: string | null;
+  visibleDurationSec?: number;
+  sunElevationAtPeakDeg?: number;
+  skyPoints?: SkyPoint[];
 };
 
 export type PassPredictionOptions = {
@@ -107,6 +127,87 @@ function refineCrossing(
   return mid;
 }
 
+const VISIBILITY_SAMPLE_MS = 10_000;
+/** Civil twilight: darker than this, the sky no longer washes out a satellite. */
+const DARK_SKY_SUN_ELEVATION_DEG = -6;
+
+/**
+ * Per-10 s sky samples across one pass, plus the longest contiguous stretch
+ * where the observer's sky is dark and the satellite is sunlit.
+ */
+function passVisibility(
+  satrec: ReturnType<typeof createSatrec>,
+  observerRad: { latitude: number; longitude: number; height: number },
+  observer: ObserverLocation,
+  startMs: number,
+  peakMs: number,
+  endMs: number
+): Pick<
+  PassWindow,
+  | "visible"
+  | "visibleStartAt"
+  | "visibleEndAt"
+  | "visibleDurationSec"
+  | "sunElevationAtPeakDeg"
+  | "skyPoints"
+> {
+  const times = new Set<number>([startMs, endMs]);
+  for (let atMs = startMs; atMs <= endMs; atMs += VISIBILITY_SAMPLE_MS) times.add(atMs);
+  if (peakMs >= startMs && peakMs <= endMs) times.add(peakMs);
+
+  const skyPoints: SkyPoint[] = [];
+  let runStart: number | null = null;
+  let runEnd = 0;
+  let bestStart: number | null = null;
+  let bestEnd = 0;
+  let longestMs = -1;
+
+  for (const atMs of [...times].sort((a, b) => a - b)) {
+    const at = new Date(atMs);
+    const result = propagate(satrec, at);
+    if (!result || typeof result.position === "boolean") {
+      // A propagation hole breaks the arc; never bridge a visible stretch over it.
+      runStart = null;
+      continue;
+    }
+    const ecf = eciToEcf(result.position, gstime(at));
+    const angles = ecfToLookAngles(observerRad, ecf);
+    if (!Number.isFinite(angles.elevation) || !Number.isFinite(angles.azimuth)) {
+      runStart = null;
+      continue;
+    }
+    const visible =
+      sunElevationDeg(observer, at) < DARK_SKY_SUN_ELEVATION_DEG &&
+      shadowFactor(result.position, sunDirectionEci(at)) > 0.5;
+    skyPoints.push({
+      azimuthDeg: (radiansToDegrees(angles.azimuth) + 360) % 360,
+      elevationDeg: radiansToDegrees(angles.elevation),
+      visible
+    });
+    if (!visible) {
+      runStart = null;
+      continue;
+    }
+    if (runStart === null) runStart = atMs;
+    runEnd = atMs;
+    if (runEnd - runStart > longestMs) {
+      longestMs = runEnd - runStart;
+      bestStart = runStart;
+      bestEnd = runEnd;
+    }
+  }
+
+  return {
+    // A single visible sample is still a visible pass; its duration is 0.
+    visible: skyPoints.some((point) => point.visible),
+    visibleStartAt: bestStart === null ? null : new Date(bestStart).toISOString(),
+    visibleEndAt: bestStart === null ? null : new Date(bestEnd).toISOString(),
+    visibleDurationSec: bestStart === null ? 0 : Math.max(0, Math.round((bestEnd - bestStart) / 1000)),
+    sunElevationAtPeakDeg: sunElevationDeg(observer, new Date(peakMs)),
+    skyPoints
+  };
+}
+
 export function predictPasses(
   record: OmmRecord,
   observer: ObserverLocation,
@@ -181,18 +282,26 @@ export function predictPasses(
         Math.max(pendingStart.at.getTime(), pendingPeak.at.getTime() - stepMs),
         Math.min(endSample.at.getTime(), pendingPeak.at.getTime() + stepMs)
       );
+      const startAt = pendingStart.at;
+      const peakAt = peak.at;
+      const endAt = endSample.at;
       passes.push({
-        startAt: pendingStart.at.toISOString(),
-        peakAt: peak.at.toISOString(),
-        endAt: endSample.at.toISOString(),
-        durationSec: Math.max(
-          0,
-          Math.round((endSample.at.getTime() - pendingStart.at.getTime()) / 1000)
-        ),
+        startAt: startAt.toISOString(),
+        peakAt: peakAt.toISOString(),
+        endAt: endAt.toISOString(),
+        durationSec: Math.max(0, Math.round((endAt.getTime() - startAt.getTime()) / 1000)),
         peakElevationDeg: peak.elevationDeg,
         startAzimuthDeg: pendingStart.azimuthDeg,
         endAzimuthDeg: endSample.azimuthDeg,
-        peakAzimuthDeg: peak.azimuthDeg
+        peakAzimuthDeg: peak.azimuthDeg,
+        ...passVisibility(
+          satrec,
+          observerRad,
+          observer,
+          startAt.getTime(),
+          peakAt.getTime(),
+          endAt.getTime()
+        )
       });
       pendingStart = null;
       pendingPeak = null;
@@ -219,15 +328,25 @@ export function predictPasses(
       // bracket within one step so the truncated pass cannot invent a later peak.
       Math.min(prev.at.getTime(), pendingPeak.at.getTime() + stepMs)
     );
+    const startAt = pendingStart.at;
+    const peakAt = peak.at;
     passes.push({
-      startAt: pendingStart.at.toISOString(),
-      peakAt: peak.at.toISOString(),
+      startAt: startAt.toISOString(),
+      peakAt: peakAt.toISOString(),
       endAt: prev.at.toISOString(),
-      durationSec: Math.max(0, Math.round((prev.at.getTime() - pendingStart.at.getTime()) / 1000)),
+      durationSec: Math.max(0, Math.round((prev.at.getTime() - startAt.getTime()) / 1000)),
       peakElevationDeg: peak.elevationDeg,
       startAzimuthDeg: pendingStart.azimuthDeg,
       endAzimuthDeg: prev.azimuthDeg,
-      peakAzimuthDeg: peak.azimuthDeg
+      peakAzimuthDeg: peak.azimuthDeg,
+      ...passVisibility(
+        satrec,
+        observerRad,
+        observer,
+        startAt.getTime(),
+        peakAt.getTime(),
+        prev.at.getTime()
+      )
     });
   }
 

@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CATALOGS, type CatalogDefinition } from "@/lib/catalogs";
-import { parseOmmEpoch, type OmmRecord } from "@/lib/orbit";
+import { isOmmArray, parseOmmEpoch, type OmmRecord } from "@/lib/orbit";
 
 export type CacheState = "hit" | "updated" | "stale" | "miss";
 
@@ -17,9 +17,11 @@ export type CachedGpPayload = {
   etag?: string | null;
   lastModified?: string | null;
   error?: string | null;
+  /** `bundled` means these records came from the snapshot shipped with the app. */
+  source?: "live" | "bundled";
 };
 
-type StoredPayload = Omit<CachedGpPayload, "group" | "cacheState" | "stale"> & {
+type StoredPayload = Omit<CachedGpPayload, "group" | "cacheState" | "stale" | "source"> & {
   groupId: string;
   /** `bundled` data has never been confirmed by an upstream response. */
   source: "live" | "bundled";
@@ -86,43 +88,6 @@ function bundledSnapshotFile(groupId: string) {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNumeric(value: unknown) {
-  return (
-    (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) &&
-    Number.isFinite(Number(value))
-  );
-}
-
-function isOmmRecord(value: unknown): value is OmmRecord {
-  if (!isObject(value) || typeof value.OBJECT_NAME !== "string" || typeof value.EPOCH !== "string") {
-    return false;
-  }
-  if (!parseOmmEpoch(value.EPOCH)) return false;
-
-  const required = [
-    "NORAD_CAT_ID", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION",
-    "RA_OF_ASC_NODE", "ARG_OF_PERICENTER", "MEAN_ANOMALY"
-  ];
-  const optional = [
-    "EPHEMERIS_TYPE", "ELEMENT_SET_NO", "REV_AT_EPOCH", "BSTAR",
-    "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"
-  ];
-  if (!required.every((key) => isNumeric(value[key]))) return false;
-  if (!optional.every((key) => value[key] === undefined || isNumeric(value[key]))) return false;
-  if (value.OBJECT_ID !== undefined && typeof value.OBJECT_ID !== "string") return false;
-  if (value.CLASSIFICATION_TYPE !== undefined && typeof value.CLASSIFICATION_TYPE !== "string") {
-    return false;
-  }
-
-  return Number.isInteger(Number(value.NORAD_CAT_ID)) && Number(value.NORAD_CAT_ID) > 0 &&
-    Number(value.MEAN_MOTION) > 0 && Number(value.ECCENTRICITY) >= 0 &&
-    Number(value.ECCENTRICITY) < 1;
-}
-
-function isOmmArray(value: unknown): value is OmmRecord[] {
-  return Array.isArray(value) && value.every(isOmmRecord);
 }
 
 function isNullableDate(value: unknown) {
@@ -303,7 +268,8 @@ function toPublicPayload(
     cacheState,
     etag: stored.etag,
     lastModified: stored.lastModified,
-    error: stored.error ?? null
+    error: stored.error ?? null,
+    source: stored.source
   };
 }
 

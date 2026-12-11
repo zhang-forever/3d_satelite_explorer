@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import type { CSSProperties } from "react";
 import clsx from "clsx";
 import {
@@ -14,13 +14,18 @@ import {
 } from "lucide-react";
 
 import { AVAILABLE_CATALOGS, IS_SNAPSHOT_MODE, snapshotIsStale } from "@/lib/dataAccess";
-import type { PropagatedObject } from "@/lib/orbit";
-import { formatDateTimeShort, formatNumber } from "@/lib/format";
+import type { PropagatedObject, OrbitRegime } from "@/lib/orbit";
+import { ALL_ORBIT_REGIMES } from "@/lib/explorer-types";
+import { formatDateTimeShort, formatNumber, localizeCatalogError } from "@/lib/explorer-utils";
 import type { Copy, Locale } from "@/lib/i18n";
-import type { CatalogSummary, CollapsiblePanelId, LoadedGroup } from "@/lib/explorer-types";
-import { localizeCatalogError } from "@/lib/errorMessages";
+import type {
+  CatalogSummary,
+  ClassFilter,
+  CollapsiblePanelId,
+  LoadedGroup
+} from "@/lib/explorer-types";
 
-import { PanelSection } from "./ExplorerPanelSection";
+import { PanelSection } from "./ExplorerChrome";
 
 type CatalogPanelProps = {
   t: Copy;
@@ -40,7 +45,7 @@ type CatalogPanelProps = {
   bare?: boolean;
 };
 
-export function CatalogPanel({
+export const CatalogPanel = memo(function CatalogPanel({
   t,
   locale,
   collapsed = false,
@@ -177,10 +182,8 @@ export function CatalogPanel({
       {content}
     </PanelSection>
   );
-}
+});
 
-
-export type ClassFilter = "all" | "payload" | "debris" | "rocket" | "unknown";
 
 type FilterPanelProps = {
   t: Copy;
@@ -194,7 +197,35 @@ type FilterPanelProps = {
   altitudeMax: number;
   onAltitudeMinChange: (value: number) => void;
   onAltitudeMaxChange: (value: number) => void;
+  regimes?: OrbitRegime[];
+  onToggleRegime?: (regime: OrbitRegime) => void;
+  ssoOnly?: boolean;
+  onSsoOnlyChange?: (value: boolean) => void;
+  inclinationMin?: number;
+  inclinationMax?: number;
+  onInclinationMinChange?: (value: number) => void;
+  onInclinationMaxChange?: (value: number) => void;
+  launchYearMin?: number | null;
+  launchYearMax?: number | null;
+  onLaunchYearMinChange?: (value: number | null) => void;
+  onLaunchYearMaxChange?: (value: number | null) => void;
+  availableLaunchYears?: { min: number; max: number } | null;
+  onResetFilters?: () => void;
 };
+
+const REGIME_LABEL_KEYS: Record<OrbitRegime, keyof Copy> = {
+  LEO: "regimeLeo",
+  MEO: "regimeMeo",
+  GEO: "regimeGeo",
+  HEO: "regimeHeo"
+};
+
+function launchYearOptions(range: { min: number; max: number } | null | undefined) {
+  if (!range) return [];
+  const years: number[] = [];
+  for (let year = range.max; year >= range.min; year -= 1) years.push(year);
+  return years;
+}
 
 export function FilterPanel({
   t,
@@ -207,8 +238,23 @@ export function FilterPanel({
   altitudeMin,
   altitudeMax,
   onAltitudeMinChange,
-  onAltitudeMaxChange
+  onAltitudeMaxChange,
+  regimes = ALL_ORBIT_REGIMES,
+  onToggleRegime,
+  ssoOnly = false,
+  onSsoOnlyChange,
+  inclinationMin = 0,
+  inclinationMax = 180,
+  onInclinationMinChange,
+  onInclinationMaxChange,
+  launchYearMin = null,
+  launchYearMax = null,
+  onLaunchYearMinChange,
+  onLaunchYearMaxChange,
+  availableLaunchYears = null,
+  onResetFilters
 }: FilterPanelProps) {
+  const years = launchYearOptions(availableLaunchYears);
   return (
     <PanelSection
       panelId="filters"
@@ -270,6 +316,94 @@ export function FilterPanel({
               />
             </label>
           </div>
+
+          <div className="filter-group" role="group" aria-label={t.regimes}>
+            <span>{t.regimes}</span>
+            <div className="segmented">
+              {ALL_ORBIT_REGIMES.map((regime) => (
+                <button
+                  key={regime}
+                  type="button"
+                  className={regimes.includes(regime) ? "active" : ""}
+                  aria-pressed={regimes.includes(regime)}
+                  onClick={() => onToggleRegime?.(regime)}
+                >
+                  {t[REGIME_LABEL_KEYS[regime]]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="toggle-row">
+            <input
+              type="checkbox"
+              checked={ssoOnly}
+              onChange={(event) => onSsoOnlyChange?.(event.target.checked)}
+            />
+            <span>{t.ssoOnly}</span>
+          </label>
+
+          <div className="dual-range">
+            <span>{t.inclinationRange}</span>
+            <label>
+              <small>{t.minLabel}</small>
+              <input
+                type="number"
+                value={inclinationMin}
+                min={0}
+                max={inclinationMax}
+                step={1}
+                onChange={(event) => onInclinationMinChange?.(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              <small>{t.maxLabel}</small>
+              <input
+                type="number"
+                value={inclinationMax}
+                min={inclinationMin}
+                max={180}
+                step={1}
+                onChange={(event) => onInclinationMaxChange?.(Number(event.target.value))}
+              />
+            </label>
+          </div>
+
+          <div className="dual-range">
+            <span>{t.launchYear}</span>
+            <label>
+              <small>{t.minLabel}</small>
+              <select
+                value={launchYearMin ?? ""}
+                disabled={years.length === 0}
+                onChange={(event) =>
+                  onLaunchYearMinChange?.(event.target.value ? Number(event.target.value) : null)}
+              >
+                <option value="">{t.anyYear}</option>
+                {years.map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <small>{t.maxLabel}</small>
+              <select
+                value={launchYearMax ?? ""}
+                disabled={years.length === 0}
+                onChange={(event) =>
+                  onLaunchYearMaxChange?.(event.target.value ? Number(event.target.value) : null)}
+              >
+                <option value="">{t.anyYear}</option>
+                {years.map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <button className="mini-button filter-reset" type="button" onClick={onResetFilters}>
+            {t.resetFilters}
+          </button>
         </div>
       ) : null}
     </PanelSection>
@@ -295,6 +429,9 @@ export function StatusPanel({
   loadErrors,
   dataNowMs
 }: StatusPanelProps) {
+  // A virtual group (the local custom catalog) has no published snapshot, so
+  // it must not be aged or flagged stale here.
+  const groups = Object.values(loadedGroups).filter((group) => !group.catalog.virtual);
   return (
     <PanelSection
       panelId="status"
@@ -312,8 +449,8 @@ export function StatusPanel({
     >
       {!collapsed ? (
         <>
-          {Object.values(loadedGroups).length ? (
-            Object.values(loadedGroups).map((group) => (
+          {groups.length ? (
+            groups.map((group) => (
               <Fragment key={group.catalog.id}>
                 <div className="status-row">
                   <span>{group.catalog.label[locale]}</span>
@@ -347,6 +484,14 @@ export function StatusPanel({
                     <time dateTime={group.sourceUpdatedAt}>
                       {formatDateTimeShort(group.sourceUpdatedAt)}
                     </time>
+                  </div>
+                ) : null}
+                {!IS_SNAPSHOT_MODE && group.source === "bundled" ? (
+                  <div className="status-row">
+                    <span>{t.bundledSnapshot}</span>
+                    <strong>
+                      {group.records.length} {t.objects}
+                    </strong>
                   </div>
                 ) : null}
               </Fragment>

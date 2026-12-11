@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import { AVAILABLE_CATALOGS, catalogsDataUrl, groupDataUrl, IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
+import { CUSTOM_CATALOG } from "@/lib/catalogs";
+import { isOmmRecord as isStrictOmmRecord } from "@/lib/orbit";
+import { MAX_CUSTOM_RECORDS } from "@/lib/tle";
 import type { OmmRecord } from "@/lib/orbit";
 
-import { fallbackCatalogs, isApiObject, isOmmRecord, readApiResponse } from "@/lib/explorer-api";
-import { DATA_REQUEST_TIMEOUT_MS } from "@/lib/explorer-constants";
+import { fallbackCatalogs, isApiObject, isOmmRecord, readApiResponse } from "@/lib/explorer-utils";
+import { DATA_REQUEST_TIMEOUT_MS } from "@/lib/explorer-types";
 import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
 
 // Stale-while-revalidate replies are served from the old cache while the
@@ -15,13 +18,44 @@ import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
 const STALE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 /** Background preloading is polite to CelesTrak: three groups at a time. */
 const MAX_BACKGROUND_CONCURRENCY = 3;
+/** localStorage key is local to this hook; `explorer-types` owns the shared keys. */
+const CUSTOM_STORAGE_KEY = "orbital-field:custom-records";
 
-function mergeCatalogSummaries(summaries: unknown): CatalogSummary[] | null {
+function readStoredCustomRecords(): OmmRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isStrictOmmRecord).slice(0, MAX_CUSTOM_RECORDS);
+  } catch (error) {
+    console.warn("[Catalog] Custom record storage could not be read", {
+      kind: error instanceof Error ? error.name : "UnknownError"
+    });
+    return [];
+  }
+}
+
+function writeStoredCustomRecords(records: OmmRecord[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(records));
+  } catch (error) {
+    console.warn("[Catalog] Custom records could not be persisted", {
+      kind: error instanceof Error ? error.name : "UnknownError"
+    });
+  }
+}
+
+function mergeCatalogSummaries(summaries: unknown, customCount = 0): CatalogSummary[] | null {
   if (!Array.isArray(summaries) || !summaries.every((catalog) =>
     isApiObject(catalog) && AVAILABLE_CATALOGS.some((known) => known.id === catalog.id) &&
     typeof catalog.cachedCount === "number" && Number.isFinite(catalog.cachedCount) &&
     typeof catalog.stale === "boolean")) return null;
   return fallbackCatalogs().map((known) => {
+    // The server never knows about the local-only group: keep the count the
+    // importer wrote instead of resetting it to the fallback zero.
+    if (known.virtual) return { ...known, cachedCount: customCount, stale: false };
     const summary = (summaries as CatalogSummary[]).find((catalog) => catalog.id === known.id);
     return summary ? { ...known, cachedCount: summary.cachedCount,
       fetchedAt: typeof summary.fetchedAt === "string" ? summary.fetchedAt : null,
@@ -50,6 +84,47 @@ export function useCatalogLoader() {
   const staleRetryCountsRef = useRef(new Map<string, number>());
   /** Groups the user explicitly unloaded: background preloading must not re-add them. */
   const unloadedGroupsRef = useRef(new Set<string>());
+  const [customRecords, setCustomRecords] = useState<OmmRecord[]>([]);
+  const customRecordsRef = useRef<OmmRecord[]>([]);
+
+  /**
+   * Commit the custom record set: persist it, then hydrate (or remove) the
+   * virtual group. No network call is ever involved.
+   */
+  const applyCustomRecords = (records: OmmRecord[]) => {
+    const capped = records.slice(0, MAX_CUSTOM_RECORDS);
+    customRecordsRef.current = capped;
+    setCustomRecords(capped);
+    writeStoredCustomRecords(capped);
+    const nextLoaded = { ...loadedGroupsRef.current };
+    if (capped.length === 0) {
+      delete nextLoaded[CUSTOM_CATALOG.id];
+    } else {
+      nextLoaded[CUSTOM_CATALOG.id] = {
+        catalog: CUSTOM_CATALOG,
+        records: capped,
+        fetchedAt: null,
+        sourceUpdatedAt: null,
+        stale: false,
+        cacheState: "hit",
+        error: null
+      };
+    }
+    loadedGroupsRef.current = nextLoaded;
+    setLoadedGroups(nextLoaded);
+    setCatalogs((current) => current.map((catalog) =>
+      catalog.id === CUSTOM_CATALOG.id
+        ? { ...catalog, cachedCount: capped.length, stale: false, error: null }
+        : catalog));
+  };
+
+  // Hydrate imported objects from localStorage before the default groups load.
+  // StrictMode mounts twice; re-reading the same storage is idempotent.
+  useEffect(() => {
+    const stored = readStoredCustomRecords();
+    if (stored.length > 0) applyCustomRecords(stored);
+    // Mount-only: `applyCustomRecords` only closes over refs and setters.
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,7 +142,7 @@ export function useCatalogLoader() {
       .then(readApiResponse)
       .then((payload) => {
         if (!active || controller.signal.aborted) return;
-        const merged = mergeCatalogSummaries(payload.catalogs);
+        const merged = mergeCatalogSummaries(payload.catalogs, customRecordsRef.current.length);
         if (!merged) throw new Error("Invalid catalog response");
         setCatalogs(merged);
       })
@@ -108,13 +183,15 @@ export function useCatalogLoader() {
     void fetch(catalogsDataUrl())
       .then(readApiResponse)
       .then((payload) => {
-        const merged = mergeCatalogSummaries(payload.catalogs);
+        const merged = mergeCatalogSummaries(payload.catalogs, customRecordsRef.current.length);
         if (merged) setCatalogs(merged);
       })
       .catch(() => undefined);
   };
 
   const loadGroup = async (groupId: string, force = false, reload = false) => {
+    // The custom group only ever comes from localStorage.
+    if (groupId === CUSTOM_CATALOG.id) return;
     if (groupRequestsRef.current.has(groupId)) return;
     if (!force && !reload && loadedGroupsRef.current[groupId]) return;
     unloadedGroupsRef.current.delete(groupId);
@@ -152,7 +229,8 @@ export function useCatalogLoader() {
           sourceUpdatedAt: typeof payload.sourceUpdatedAt === "string" ? payload.sourceUpdatedAt : null,
           stale: Boolean(payload.stale),
           cacheState: typeof payload.cacheState === "string" ? payload.cacheState : "miss",
-          error: typeof payload.error === "string" ? payload.error : null
+          error: typeof payload.error === "string" ? payload.error : null,
+          source: payload.source === "bundled" ? "bundled" : payload.source === "live" ? "live" : undefined
         }
       };
       setLoadedGroups(loadedGroupsRef.current);
@@ -213,6 +291,12 @@ export function useCatalogLoader() {
   };
 
   const toggleGroup = (groupId: string) => {
+    if (groupId === CUSTOM_CATALOG.id) {
+      // Local membership only: hide the group, or bring the stored records back.
+      if (loadedGroupsRef.current[groupId]) unloadGroup(groupId);
+      else if (customRecordsRef.current.length > 0) applyCustomRecords(customRecordsRef.current);
+      return;
+    }
     if (loadingGroups[groupId]) return;
     if (loadedGroups[groupId]) {
       unloadGroup(groupId);
@@ -244,6 +328,7 @@ export function useCatalogLoader() {
       if (cancelled) return;
       const queue = AVAILABLE_CATALOGS.filter(
         (catalog) =>
+          !catalog.virtual &&
           !groupRequestsRef.current.has(catalog.id) &&
           !loadedGroupsRef.current[catalog.id] &&
           !unloadedGroupsRef.current.has(catalog.id)
@@ -298,12 +383,14 @@ export function useCatalogLoader() {
   }, []);
 
   const refreshLoaded = async () => {
-    await Promise.all(Object.keys(loadedGroups).map((groupId) => loadGroup(groupId, true)));
+    await Promise.all(Object.keys(loadedGroups)
+      .filter((groupId) => !loadedGroups[groupId].catalog.virtual)
+      .map((groupId) => loadGroup(groupId, true)));
   };
 
   const loadAllGroups = () => {
     for (const catalog of AVAILABLE_CATALOGS) {
-      if (loadingGroups[catalog.id]) continue;
+      if (catalog.virtual || loadingGroups[catalog.id]) continue;
       if (!loadedGroups[catalog.id]) void loadGroup(catalog.id, Boolean(loadErrors[catalog.id]));
     }
   };
@@ -311,6 +398,7 @@ export function useCatalogLoader() {
   /** Explicit retry from the error banner: bypasses the server-side cooldown. */
   const retryAllGroups = () => {
     for (const catalog of AVAILABLE_CATALOGS) {
+      if (catalog.virtual) continue;
       if (!loadingGroups[catalog.id]) void loadGroup(catalog.id, true);
     }
   };
@@ -328,6 +416,50 @@ export function useCatalogLoader() {
     setLoadErrors({});
   };
 
+  /**
+   * Merge imported records by NORAD id. New ids beyond the 200-record cap are
+   * dropped and reported; an existing id is replaced in place.
+   */
+  const importCustomRecords = (records: OmmRecord[]) => {
+    const next = new Map<string, OmmRecord>();
+    for (const record of customRecordsRef.current) next.set(String(record.NORAD_CAT_ID), record);
+    let added = 0;
+    let updated = 0;
+    let droppedForLimit = 0;
+    for (const record of records) {
+      const id = String(record.NORAD_CAT_ID);
+      if (next.has(id)) {
+        next.set(id, record);
+        updated += 1;
+      } else if (next.size >= MAX_CUSTOM_RECORDS) {
+        droppedForLimit += 1;
+      } else {
+        next.set(id, record);
+        added += 1;
+      }
+    }
+    applyCustomRecords([...next.values()]);
+    return { added, updated, droppedForLimit };
+  };
+
+  const removeCustomRecord = (noradId: string) => {
+    applyCustomRecords(customRecordsRef.current.filter(
+      (record) => String(record.NORAD_CAT_ID) !== noradId));
+  };
+
+  /** Bring a list of catalogs up without toggling off the ones already loaded. */
+  const ensureGroupsLoaded = (groupIds: string[]) => {
+    for (const groupId of groupIds) {
+      if (groupId === CUSTOM_CATALOG.id) continue;
+      if (!AVAILABLE_CATALOGS.some((catalog) => catalog.id === groupId)) continue;
+      if (groupRequestsRef.current.has(groupId) || loadedGroupsRef.current[groupId]) continue;
+      unloadedGroupsRef.current.delete(groupId);
+      void loadGroup(groupId);
+    }
+  };
+
+  const clearCustomRecords = () => applyCustomRecords([]);
+
   return {
     catalogs,
     catalogError,
@@ -338,6 +470,13 @@ export function useCatalogLoader() {
     refreshLoaded,
     loadAllGroups,
     retryAllGroups,
-    unloadAllGroups
+    unloadAllGroups,
+    ensureGroupsLoaded,
+    customRecords,
+    importCustomRecords,
+    removeCustomRecord,
+    clearCustomRecords
   };
 }
+
+export type CatalogLoaderState = ReturnType<typeof useCatalogLoader>;

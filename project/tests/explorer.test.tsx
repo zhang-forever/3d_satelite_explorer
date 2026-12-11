@@ -5,11 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SatelliteExplorer from "@/components/ExplorerShell";
 import { useCatalogLoader } from "@/hooks/useCatalogLoader";
 import { CATALOGS } from "@/lib/catalogs";
+import { AVAILABLE_CATALOGS } from "@/lib/dataAccess";
 import type { OmmRecord, RendezvousScanHit } from "@/lib/orbit";
+import type { SceneStore } from "@/lib/sceneStore";
 
 vi.mock("@/components/GlobeScene", () => ({
-  default: React.forwardRef<HTMLDivElement, { objects: { id: string; groupId: string }[]; selectedId: string | null }>(function GlobeStub({ objects, selectedId }, ref) {
-    return <div ref={ref} data-testid="globe-stub" data-selected={selectedId ?? ""} data-groups={objects.map((object) => object.groupId).join(",")} data-ids={objects.map((object) => object.id).join(",")}>{objects.length}</div>;
+  // The real globe packs from the store; the stub subscribes to it the same way
+  // so the assertions observe the same visible set without a React data prop.
+  default: React.forwardRef<HTMLDivElement, { store: SceneStore; selectedId: string | null }>(function GlobeStub({ store, selectedId }, ref) {
+    React.useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
+    const rows = store.getVisibleMeta();
+    return <div ref={ref} data-testid="globe-stub" data-selected={selectedId ?? ""} data-groups={rows.map((row) => row.groupId).join(",")} data-ids={rows.map((row) => row.id).join(",")}>{rows.length}</div>;
   })
 }));
 vi.mock("@/lib/passes", () => ({ predictPasses: () => [], azimuthToCompass: () => "N" }));
@@ -340,7 +346,8 @@ describe("explorer loading and worker recovery", () => {
     ensureDrawer("Catalogs");
     await screen.findAllByRole("alert");
     expect(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("Received data was invalid"))).toBe(true);
-    expect(document.querySelectorAll(".catalog-item")).toHaveLength(CATALOGS.length);
+    // The local-only `custom` group is rendered as the first catalog item.
+    expect(document.querySelectorAll(".catalog-item")).toHaveLength(AVAILABLE_CATALOGS.length);
   });
 
   it("does not spawn a scan worker until the Rendezvous page is opened", async () => {

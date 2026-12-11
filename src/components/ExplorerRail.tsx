@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type SyntheticEvent } from "react";
+import { memo, useEffect, useRef, useState, type ComponentType, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   Database,
@@ -50,7 +50,7 @@ type ExplorerRailProps = {
  * drawer uses backdrop-filter, which otherwise paints over the rail and hides
  * a tooltip nested inside it.
  */
-export function ExplorerRail({
+export const ExplorerRail = memo(function ExplorerRail({
   t,
   active,
   watchlistCount,
@@ -227,4 +227,4 @@ export function ExplorerRail({
         : null}
     </>
   );
-}
+});

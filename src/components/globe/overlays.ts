@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 
-import { EARTH_RADIUS_KM, makeRingSprite } from "../GlobeObjects";
+import { EARTH_RADIUS_KM, makeRingSprite } from "./glow";
 import type { PropagatedObject } from "@/lib/orbit";
 
 const TRACK_CAPACITY = 256;
@@ -163,6 +163,7 @@ export function createGlobeOverlays(): GlobeOverlays {
 
   const sunlit = new THREE.Color(TRACK_SUNLIT);
   const eclipsed = new THREE.Color(TRACK_ECLIPSED);
+  const trackColor = new THREE.Color();
 
   const updateTrack = (track: PropagatedObject[]) => {
     hasTrack = track.length > 1;
@@ -180,10 +181,17 @@ export function createGlobeOverlays(): GlobeOverlays {
       positions[base] = point.scene.x;
       positions[base + 1] = point.scene.y;
       positions[base + 2] = point.scene.z;
-      const color = point.inShadow ? eclipsed : sunlit;
-      colors[base] = color.r;
-      colors[base + 1] = color.g;
-      colors[base + 2] = color.b;
+      // Penumbra blends the track from eclipse blue into sunlit amber.
+      const light =
+        typeof point.light === "number"
+          ? Math.min(1, Math.max(0, point.light))
+          : point.inShadow
+            ? 0
+            : 1;
+      trackColor.copy(eclipsed).lerp(sunlit, light);
+      colors[base] = trackColor.r;
+      colors[base + 1] = trackColor.g;
+      colors[base + 2] = trackColor.b;
     }
     primary.positions.needsUpdate = true;
     primary.colors!.needsUpdate = true;

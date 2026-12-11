@@ -16,6 +16,9 @@ export type CatalogDefinition = {
   color: string;
   defaultSelected?: boolean;
   includesDebris?: boolean;
+  /** Local-only groups (user imports) have no upstream data URL. */
+  virtual?: boolean;
+  custom?: true;
 };
 
 export const CATALOGS: CatalogDefinition[] = [
@@ -187,6 +190,24 @@ export const CATALOGS: CatalogDefinition[] = [
     color: "#94a3b8"
   }
 ];
+
+/**
+ * User-imported TLE/OMM group. It is virtual: records live in localStorage and
+ * are never fetched. Kept out of `CATALOGS` so the server routes (which only
+ * know CelesTrak groups) stay unchanged.
+ */
+export const CUSTOM_CATALOG: CatalogDefinition = {
+  id: "custom",
+  label: { zh: "自定义", en: "Custom" },
+  description: { zh: "手动导入的 TLE/OMM 轨道", en: "Manually imported TLE/OMM orbits" },
+  queryKey: "GROUP",
+  queryValue: "custom",
+  kind: "special",
+  color: "#e879f9",
+  defaultSelected: true,
+  virtual: true,
+  custom: true
+};
 
 export function getCatalogById(id: string) {
   return CATALOGS.find((catalog) => catalog.id === id);

@@ -7,7 +7,17 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(path.resolve("package.json"));
-const { readRuntimeState, configureFixture } = require("./project/scripts/runtime/browser-check.cjs");
+const browserCheck = require("./project/scripts/runtime/browser-check.cjs");
+const {
+  readRuntimeState,
+  configureFixture,
+  summarizeFrameTimes,
+  summarizeLongTasks,
+  summarizeMotion,
+  motionIsSmooth,
+  frameBudgetMet,
+  longTaskBudgetMet
+} = browserCheck;
 const directories: string[] = [];
 
 beforeEach(() => {
@@ -106,26 +116,109 @@ describe("fixture API URL", () => {
   });
 });
 
+describe("baseline metric parsing", () => {
+  it("summarizes frame intervals with nearest-rank percentiles", () => {
+    const intervals = Array.from({ length: 120 }, (_, index) => index + 1);
+    expect(summarizeFrameTimes(intervals)).toEqual({
+      samples: 120,
+      medianFrameMs: 60,
+      p95FrameMs: 114,
+      maxFrameMs: 120
+    });
+  });
+
+  it("ignores invalid frame intervals", () => {
+    expect(summarizeFrameTimes([Number.NaN, -1, 10, Number.POSITIVE_INFINITY, 30, 20])).toEqual({
+      samples: 3,
+      medianFrameMs: 20,
+      p95FrameMs: 30,
+      maxFrameMs: 30
+    });
+  });
+
+  it("returns null when no frame interval was sampled", () => {
+    expect(summarizeFrameTimes([])).toBeNull();
+    expect(summarizeFrameTimes(undefined)).toBeNull();
+  });
+
+  it("summarizes long tasks and marks a missing observer as unsupported", () => {
+    expect(summarizeLongTasks([60, 120, 50])).toEqual({ count: 3, maxMs: 120, totalMs: 230 });
+    expect(summarizeLongTasks([])).toEqual({ count: 0, maxMs: 0, totalMs: 0 });
+    expect(summarizeLongTasks(null)).toBeNull();
+  });
+
+  it("keeps a zero median distinguishable from smooth motion", () => {
+    expect(summarizeMotion([1, 1, 2, 4])).toEqual({
+      samples: 4,
+      medianPx: 1,
+      p95Px: 4,
+      maxPx: 4,
+      maxOverMedian: 4
+    });
+    expect(summarizeMotion([0, 0, 12])).toMatchObject({
+      medianPx: 0,
+      maxPx: 12,
+      maxOverMedian: null
+    });
+    expect(summarizeMotion([])).toEqual({
+      samples: 0,
+      medianPx: null,
+      p95Px: null,
+      maxPx: null,
+      maxOverMedian: null
+    });
+  });
+
+  it("applies the spec budgets", () => {
+    expect(motionIsSmooth({ maxOverMedian: 3 })).toBe(true);
+    expect(motionIsSmooth({ maxOverMedian: 3.01 })).toBe(false);
+    expect(motionIsSmooth({ maxOverMedian: null })).toBe(false);
+    expect(motionIsSmooth(null)).toBe(false);
+    expect(frameBudgetMet({ p95FrameMs: 20 })).toBe(true);
+    expect(frameBudgetMet({ p95FrameMs: 20.01 })).toBe(false);
+    expect(frameBudgetMet(null)).toBe(false);
+    expect(longTaskBudgetMet(null)).toBe(true);
+    expect(longTaskBudgetMet({ count: 0 })).toBe(true);
+    expect(longTaskBudgetMet({ count: 1 })).toBe(false);
+  });
+});
+
 describe.each(["verify-runtime.cjs", "smoke-check.cjs"])("%s integration without a browser", (filename) => {
   async function runCheck(afterReadiness: () => void) {
     setPropagatedCount("42");
     const errors: string[] = [];
     const fakeProcess = { env: { TARGET_URL: "https://example.test/satellite/" }, exitCode: 0 };
+    const clock = { textContent: vi.fn().mockResolvedValueOnce("00:00:01").mockResolvedValueOnce("00:00:02") };
     const page = {
+      on: vi.fn(),
       goto: vi.fn(),
       waitForSelector: vi.fn(),
       waitForFunction: vi.fn(async (fn: typeof readRuntimeState, options: { waitForReady: boolean }) => {
         expect(fn(options)).toBe(true);
         afterReadiness();
       }),
-      locator: () => ({ textContent: vi.fn().mockResolvedValueOnce("00:00:01").mockResolvedValueOnce("00:00:02") }),
+      locator: vi.fn(() => ({
+        ...clock,
+        fill: vi.fn(async () => {}),
+        first: () => ({ click: vi.fn(async () => {}) })
+      })),
       waitForTimeout: vi.fn(),
-      evaluate: vi.fn(async (fn: typeof readRuntimeState) => fn === readRuntimeState ? fn() : { medianFrameMs: 16, p95FrameMs: 17, maxFrameMs: 20 }),
+      keyboard: { press: vi.fn(async () => {}) },
+      click: vi.fn(async () => {}),
+      selectOption: vi.fn(async () => {}),
+      evaluate: vi.fn(async (fn: (...args: never[]) => unknown, arg?: unknown) => {
+        if (fn === readRuntimeState) return (fn as (value: unknown) => unknown)(arg);
+        if (fn.name === "readPlaybackState") return { autoRotate: true, timeScale: 1, selectedId: "25544" };
+        if (fn.name === "collectPerformanceWindow") {
+          return { frameIntervals: Array.from({ length: 120 }, () => 16), longTasks: [80] };
+        }
+        if (fn.name === "sampleSelectedMotion") {
+          return { supported: true, frames: 180, missing: 0, displacements: Array.from({ length: 179 }, () => 1) };
+        }
+        return { medianFrameMs: 16, p95FrameMs: 17, maxFrameMs: 20 };
+      }),
       screenshot: vi.fn()
     };
-    // The runtime script creates a locator for each read; keep a shared advancing clock.
-    const clock = { textContent: vi.fn().mockResolvedValueOnce("00:00:01").mockResolvedValueOnce("00:00:02") };
-    page.locator = () => clock;
     const browser = { newPage: vi.fn(async () => page), close: vi.fn() };
     const markFailure = vi.fn((failures: { errors: string[]; badResponses: string[] }, checks: boolean[]) => {
       if (failures.errors.length || failures.badResponses.length || checks.some((check) => !check)) fakeProcess.exitCode = 1;
@@ -136,13 +229,13 @@ describe.each(["verify-runtime.cjs", "smoke-check.cjs"])("%s integration without
       console: { log: vi.fn(), error: (message: string) => errors.push(message) },
       require: (id: string) => {
         if (id === "./browser-check.cjs") return {
-          readRuntimeState,
+          ...browserCheck,
           openBrowser: async () => browser,
           collectFailures: () => ({ errors: [], badResponses: [], workers: ["https://example.test/worker.js"] }),
           configureFixture: async () => false,
           markFailure
         };
-        if (id === "node:fs/promises") return { mkdir: vi.fn() };
+        if (id === "node:fs/promises") return { mkdir: vi.fn(), writeFile: vi.fn() };
         if (id === "node:path") return path;
         throw new Error(`Unexpected module: ${id}`);
       }

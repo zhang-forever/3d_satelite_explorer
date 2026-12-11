@@ -4,11 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SatelliteExplorer from "@/components/ExplorerShell";
 import { AnalysisPanel, SelectedPanel } from "@/components/ExplorerAnalysis";
-import { ExplorerLegend } from "@/components/ExplorerLegend";
+import { ExplorerLegend } from "@/components/ExplorerChrome";
 import { CATALOGS } from "@/lib/catalogs";
 import { copy } from "@/lib/i18n";
 import { keplerianSummary } from "@/lib/orbit";
 import type { OmmRecord, PropagatedObject, RendezvousScanHit } from "@/lib/orbit";
+import type { SceneStore } from "@/lib/sceneStore";
 import type { PassWindow } from "@/lib/passes";
 
 const { sampleOrbitTrackMock, predictPassesMock } = vi.hoisted(() => ({
@@ -18,21 +19,22 @@ const { sampleOrbitTrackMock, predictPassesMock } = vi.hoisted(() => ({
 
 vi.mock("@/components/GlobeScene", () => ({
   default: React.forwardRef<HTMLDivElement, {
-    objects: PropagatedObject[];
+    store: SceneStore;
     sceneTime: Date;
     secondaryTrack?: PropagatedObject[];
     colorMode?: string;
     timeScale?: number;
     selectedPeriodMin?: number | null;
   }>(function GlobeStub(
-    { objects, sceneTime, secondaryTrack, colorMode, timeScale, selectedPeriodMin },
+    { store, sceneTime, secondaryTrack, colorMode, timeScale, selectedPeriodMin },
     ref
   ) {
+    React.useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
     return (
       <div
         ref={ref}
         data-testid="globe-stub"
-        data-count={objects.length}
+        data-count={store.getVisibleMeta().length}
         data-scene-time={sceneTime.toISOString()}
         data-secondary={String(secondaryTrack?.length ?? 0)}
         data-color-mode={colorMode ?? ""}

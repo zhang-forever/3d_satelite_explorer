@@ -178,15 +178,38 @@ src/
       health/route.ts     # cache permissions + source status, without downloads
     layout.tsx            # root layout & metadata
     page.tsx              # renders <ExplorerShell />
-    styles/               # CSS partials imported by globals.css
-  components/             # one flat folder: shell, panels, globe, shared UI
-  hooks/                  # persisted UI state, catalog loader, worker lifecycle
-  lib/                    # orbit-*, catalogs, cache, passes, i18n, format
+    globals.css           # entry stylesheet; imports src/app/styles/*
+    icon.svg              # favicon
+    styles/               # base.css, panels.css, stage.css
+  components/
+    ExplorerShell.tsx     # shell wiring; rail, top bar, timeline, inspector
+    ExplorerDrawer.tsx    # rail drawer pages + inspector body
+    ExplorerChrome.tsx    # panel frame, search, legend, tools, shortcuts
+    ExplorerPanels.tsx    # catalog, filter, status, watchlist panels
+    ExplorerAnalysis.tsx  # rendezvous/passes pages + selected inspector
+    ExplorerRail.tsx      # left rail navigation
+    ExplorerTopBar.tsx    # scene clock + counts
+    ExplorerTimeline.tsx  # playback controls and scrubber
+    CustomImportPanel.tsx # TLE/OMM import
+    PassSkyPlot.tsx       # polar sky plot for one pass
+    ErrorBoundary.tsx     # render fallback
+    GlobeScene.tsx        # Three.js canvas and render loop
+    globe/                # 11 modules: environment, followCamera, glow,
+                          # GlobeCards, instancing, modelParts, models,
+                          # overlays, picking, runtime, storePack (store → GPU)
+  hooks/                  # 9 hooks: catalog loader, filters, shortcuts,
+                          # orbit analysis, persistence, playback clock,
+                          # propagation worker, scene store, URL state
+  lib/                    # 16 modules: orbit-{types,elements,propagate,analyze},
+                          # motion, sceneStore, tle, catalogs, celestrakCache,
+                          # dataAccess, passes, propagationWorker, i18n,
+                          # explorer-types (shared types + constants),
+                          # explorer-utils (formatters, API helpers, browser probes)
 project/                  # repository support files (not shipped)
   config/                 # eslint and vitest configuration
   docs/                   # guides, release records, README screenshot
   scripts/                # build / data / runtime scripts
-  tests/                  # unit, component, API, and browser-check tests
+  tests/                  # 20 Vitest suites + setup.ts
 public/                   # Earth textures
 ```
 
@@ -217,6 +240,8 @@ public/                   # Earth textures
 ### Data & Attribution
 
 Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Kelso). Please review and respect CelesTrak's usage guidelines. Earth textures (`public/textures/earth_atmos_2048.jpg`, `earth_normal_2048.jpg`, `earth_specular_2048.jpg`, `earth_clouds_1024.png`) are local copies of the public Three.js example assets from `threejs.org/examples/textures/planets/`.
+
+`public/textures/earth_night_2048.jpg` is NASA's **Black Marble 2016** night-lights composite (NASA Earth Observatory, public domain), sourced from the 1 km [Black Marble 2016 image](https://commons.wikimedia.org/wiki/File:BlackMarble20161km.jpg) and downscaled to 2048×1024.
 
 ---
 
@@ -361,15 +386,25 @@ src/
       health/route.ts     # 缓存权限与源状态，探针不会下载数据
     layout.tsx            # 根布局与元数据
     page.tsx              # 渲染 <ExplorerShell />
-    styles/               # 由 globals.css 引入的 CSS 分片
-  components/             # 单一扁平目录：主体、面板、地球场景、通用 UI
-  hooks/                  # 持久化 UI 状态、目录加载、Worker 生命周期
-  lib/                    # orbit-*、目录、缓存、过境、i18n、格式化
+    globals.css           # 样式入口，引入 src/app/styles/*
+    icon.svg              # 站点图标
+    styles/               # base.css、panels.css、stage.css
+  components/             # 12 个组件：外壳、抽屉、面板、分析页、时间轴等
+    globe/                # 11 个模块：environment、followCamera、glow、
+                          # GlobeCards、instancing、modelParts、models、
+                          # overlays、picking、runtime、storePack（store → GPU）
+  hooks/                  # 9 个 hook：目录加载、筛选、快捷键、轨道分析、
+                          # 持久化、播放时钟、传播 Worker、场景 store、URL 状态
+  lib/                    # 16 个模块：orbit-{types,elements,propagate,analyze}、
+                          # motion、sceneStore、tle、catalogs、celestrakCache、
+                          # dataAccess、passes、propagationWorker、i18n、
+                          # explorer-types（共享类型与常量）、
+                          # explorer-utils（格式化、API 辅助、浏览器探测）
 project/                  # 仓库辅助文件（不随应用发布）
   config/                 # eslint 与 vitest 配置
   docs/                   # 指南、发布记录、README 截图
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 单元、组件、API 与浏览器检查测试
+  tests/                  # 20 个 Vitest 套件 + setup.ts
 public/                   # 地球贴图
 ```
 

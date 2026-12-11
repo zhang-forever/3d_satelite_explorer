@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import clsx from "clsx";
 import {
   Clock3,
@@ -12,13 +13,17 @@ import {
 } from "lucide-react";
 
 import { IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/explorer-utils";
 import type { Copy } from "@/lib/i18n";
+import type { SceneStore } from "@/lib/sceneStore";
+
+import { useSceneCounts } from "@/hooks/useSceneStore";
 
 type ExplorerTopBarProps = {
   t: Copy;
+  /** Visible count comes from the store, so a snapshot only re-renders on change. */
+  store: SceneStore;
   indexedCount: number;
-  visibleCount: number;
   sceneTime: Date;
   busy?: boolean;
   autoRotate: boolean;
@@ -29,10 +34,10 @@ type ExplorerTopBarProps = {
   onResetView: () => void;
 };
 
-export function ExplorerTopBar({
+export const ExplorerTopBar = memo(function ExplorerTopBar({
   t,
+  store,
   indexedCount,
-  visibleCount,
   sceneTime,
   busy = false,
   autoRotate,
@@ -41,6 +46,7 @@ export function ExplorerTopBar({
   onRefresh,
   onResetView
 }: ExplorerTopBarProps) {
+  const { visibleCount } = useSceneCounts(store);
   return (
     <div className="topbar">
       <div className="metric">
@@ -93,4 +99,4 @@ export function ExplorerTopBar({
       </button>
     </div>
   );
-}
+});

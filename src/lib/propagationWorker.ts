@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import {
+  PROPAGATION_SHADOW,
   allocatePropagationBuffers,
   createSatrec,
   propagateBatch,
@@ -11,12 +12,14 @@ import {
   type RendezvousScanHit,
   type RendezvousScanOptions
 } from "@/lib/orbit";
+import type { RecycleBuffers } from "@/lib/explorer-types";
 
 type IndexedRecord = { groupId: string; record: OmmRecord };
 
 type InboundMessage =
   | { type: "setRecords"; version: number; records: IndexedRecord[] }
-  | { type: "propagate"; requestId: number; version: number; atMs: number }
+  | { type: "propagate"; requestId: number; version: number; atMs: number; reset?: boolean }
+  | { type: "recycle"; buffers: RecycleBuffers }
   | {
       type: "scanRendezvous";
       requestId: number;
@@ -41,6 +44,10 @@ type PropagationSnapshot = {
   geo: Float32Array;
   speed: Float32Array;
   flags: Uint8Array;
+  /** Conical shadow light fraction, `0` umbra … `255` full sunlight. */
+  light: Uint8Array;
+  /** Discontinuity flag echoed from the request, so the renderer resets A = B. */
+  reset?: boolean;
 };
 
 type OutboundMessage =
@@ -63,10 +70,48 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
 let records: IndexedRecord[] = [];
 let satrecs: Array<ReturnType<typeof createSatrec> | null> = [];
-let buffers: PropagationBuffers = allocatePropagationBuffers(0);
 let recordsVersion = 0;
 let satrecsStale = true;
 let lastProgressAt = 0;
+
+/**
+ * Two-buffer pool. A buffer is either checked out (posted to the main thread,
+ * its ArrayBuffers detached here) or sitting in `freePool`. Two is enough for a
+ * 1 Hz tick: the main thread recycles the previous reply before the next one is
+ * due. When both are still out, the tick is dropped instead of allocating a
+ * third buffer — a late frame is cheaper than steady GC churn.
+ */
+type PooledBuffer = { buffers: PropagationBuffers; version: number };
+
+const POOL_SIZE = 2;
+const freePool: PooledBuffer[] = [];
+let allocatedBuffers = 0;
+let droppedTicks = 0;
+/** True after `setRecords` until the next propagate refills the pool. */
+let primingNeeded = false;
+
+function allocatePooled(version: number, length: number): PooledBuffer {
+  allocatedBuffers += 1;
+  return { buffers: allocatePropagationBuffers(length), version };
+}
+
+/**
+ * A recycled buffer from an older snapshot may predate the `light` array;
+ * rebuild it from the binary flag so the pool never hands out an all-umbra
+ * array.
+ */
+function lightFromFlags(flags: Uint8Array, length: number) {
+  const light = new Uint8Array(length);
+  for (let i = 0; i < length; i += 1) {
+    light[i] = (flags[i] & PROPAGATION_SHADOW) !== 0 ? 0 : 255;
+  }
+  return light;
+}
+
+/** Test/diagnostics hook: pool occupancy and drop count. */
+export function getWorkerDebugStats() {
+  return { freeBuffers: freePool.length, allocatedBuffers, droppedTicks };
+}
 
 /**
  * Parsed element sets keyed by NORAD id + epoch. A catalog reload usually
@@ -110,13 +155,6 @@ function buildSatrecs() {
     if (!liveKeys.has(key)) satrecCache.delete(key);
   }
   satrecsStale = false;
-  // Grow (or shrink) the reusable sink to match the record set once, instead
-  // of allocating fresh arrays on every animation tick.
-  if (buffers.length !== records.length) {
-    buffers = allocatePropagationBuffers(records.length);
-  } else {
-    buffers.flags.fill(0);
-  }
 }
 
 function handleMessage(msg: InboundMessage) {
@@ -125,6 +163,58 @@ function handleMessage(msg: InboundMessage) {
     recordsVersion = msg.version;
     satrecsStale = true;
     satrecs = [];
+    // Buffers sitting in the free pool are resized to the new record count; the
+    // checked-out ones come back through `recycle` and are revalidated there.
+    for (const pooled of freePool) {
+      if (pooled.version !== recordsVersion || pooled.buffers.length !== records.length) {
+        pooled.buffers = allocatePropagationBuffers(records.length);
+        pooled.version = recordsVersion;
+      }
+    }
+    // A fresh record set refills the pool on the next propagate, so the scan
+    // worker (which only ever scans) never pays for propagation buffers.
+    primingNeeded = freePool.length < POOL_SIZE;
+    return;
+  }
+
+  if (msg.type === "recycle") {
+    const returned = msg.buffers;
+    const length = records.length;
+    const usable =
+      returned != null &&
+      returned.scene instanceof Float32Array &&
+      returned.scene.length === length * 3 &&
+      returned.flags instanceof Uint8Array &&
+      returned.flags.length === length &&
+      returned.geo instanceof Float32Array &&
+      returned.geo.length === length * 3 &&
+      returned.ecf instanceof Float32Array &&
+      returned.ecf.length === length * 3 &&
+      returned.speed instanceof Float32Array &&
+      returned.speed.length === length &&
+      (returned.light == null ||
+        (returned.light instanceof Uint8Array && returned.light.length === length)) &&
+      (returned.sceneVel == null ||
+        (returned.sceneVel instanceof Float32Array && returned.sceneVel.length === length * 3));
+    if (freePool.length >= POOL_SIZE) return;
+
+    if (!usable) {
+      // A reply from an older record set: its buffers mean nothing now. Replace
+      // rather than reuse, so the pool never ends up empty.
+      freePool.push(allocatePooled(recordsVersion, length));
+      return;
+    }
+    const buffers: PropagationBuffers = {
+      length,
+      scene: returned.scene,
+      ecf: returned.ecf,
+      sceneVel: returned.sceneVel ?? new Float32Array(length * 3),
+      geo: returned.geo,
+      speed: returned.speed,
+      flags: returned.flags,
+      light: returned.light ?? lightFromFlags(returned.flags, length)
+    };
+    freePool.push({ buffers, version: recordsVersion });
     return;
   }
 
@@ -133,22 +223,68 @@ function handleMessage(msg: InboundMessage) {
     if (msg.version !== recordsVersion) return;
     if (satrecsStale) buildSatrecs();
 
-    const at = new Date(msg.atMs);
-    propagateBatch(satrecs, at, buffers, sunDirectionEci(at));
+    if (primingNeeded) {
+      while (freePool.length < POOL_SIZE) {
+        freePool.push(allocatePooled(recordsVersion, records.length));
+      }
+      primingNeeded = false;
+    }
 
-    const reply: PropagationSnapshot = {
-      type: "propagated",
-      requestId: msg.requestId,
-      version: recordsVersion,
-      atMs: msg.atMs,
-      scene: buffers.scene,
-      ecf: buffers.ecf,
-      sceneVel: buffers.sceneVel,
-      geo: buffers.geo,
-      speed: buffers.speed,
-      flags: buffers.flags
-    };
-    ctx.postMessage(reply);
+    const pooled = freePool.pop();
+    if (!pooled) {
+      // Both buffers are still on the main thread: skip this tick.
+      droppedTicks += 1;
+      return;
+    }
+    if (pooled.version !== recordsVersion || pooled.buffers.length !== records.length) {
+      pooled.buffers = allocatePropagationBuffers(records.length);
+      pooled.version = recordsVersion;
+    }
+
+    const at = new Date(msg.atMs);
+    try {
+      propagateBatch(satrecs, at, pooled.buffers, sunDirectionEci(at));
+      const buffers = pooled.buffers;
+
+      const reply: PropagationSnapshot = {
+        type: "propagated",
+        requestId: msg.requestId,
+        version: recordsVersion,
+        atMs: msg.atMs,
+        scene: buffers.scene,
+        ecf: buffers.ecf,
+        sceneVel: buffers.sceneVel,
+        geo: buffers.geo,
+        speed: buffers.speed,
+        flags: buffers.flags,
+        light: buffers.light,
+        reset: msg.reset === true
+      };
+      // Transfer the backing ArrayBuffers so the reply costs no copy. `scene` and
+      // `sceneVel` never share storage with the others, but dedupe defensively:
+      // a duplicate in the transfer list throws a DataCloneError.
+      const transferables = Array.from(
+        new Set<ArrayBuffer>(
+          [
+            buffers.scene,
+            buffers.sceneVel,
+            buffers.ecf,
+            buffers.geo,
+            buffers.speed,
+            buffers.flags,
+            buffers.light
+          ]
+            .map((array) => array.buffer as ArrayBuffer)
+            .filter((buffer) => buffer.byteLength > 0)
+        )
+      );
+      ctx.postMessage(reply, transferables);
+    } catch (error) {
+      // The popped buffer was never posted, so its storage is still here; put
+      // it back or the pool shrinks by one on every failed tick.
+      if (freePool.length < POOL_SIZE) freePool.push(pooled);
+      throw error;
+    }
     return;
   }
 

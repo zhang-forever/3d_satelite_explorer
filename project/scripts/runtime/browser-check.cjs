@@ -95,4 +95,99 @@ function markFailure(failures, checks = []) {
   }
 }
 
-module.exports = { openBrowser, collectFailures, readRuntimeState, configureFixture, markFailure };
+// ---- baseline metric parsing and budgets (pure, unit-tested) --------------
+
+/** Two decimals keeps the baseline JSON readable and diff-friendly. */
+function round2(value) {
+  return Number(value.toFixed(2));
+}
+
+/** Nearest-rank percentile over an ascending array. */
+function percentile(sorted, fraction) {
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1))];
+}
+
+/**
+ * Frame intervals captured over one requestAnimationFrame window.
+ * Returns null when nothing usable was sampled, so a broken run cannot pass.
+ */
+function summarizeFrameTimes(intervals) {
+  if (!Array.isArray(intervals)) return null;
+  const samples = intervals
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .sort((left, right) => left - right);
+  if (!samples.length) return null;
+  return {
+    samples: samples.length,
+    medianFrameMs: round2(percentile(samples, 0.5)),
+    p95FrameMs: round2(percentile(samples, 0.95)),
+    maxFrameMs: round2(samples[samples.length - 1])
+  };
+}
+
+/**
+ * Long-task durations collected during the stable window. `null` means the
+ * observer is unavailable in this browser, which is not a failure.
+ */
+function summarizeLongTasks(durations) {
+  if (!Array.isArray(durations)) return null;
+  const samples = durations.filter((value) => Number.isFinite(value) && value >= 0);
+  return {
+    count: samples.length,
+    maxMs: samples.length ? round2(Math.max(...samples)) : 0,
+    totalMs: round2(samples.reduce((sum, value) => sum + value, 0))
+  };
+}
+
+/**
+ * Per-frame screen displacement of the selected object. A zero median with a
+ * large maximum is the B1 stall signature, so the ratio stays null rather than
+ * pretending the motion is smooth.
+ */
+function summarizeMotion(displacements) {
+  if (!Array.isArray(displacements)) return null;
+  const samples = displacements
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .sort((left, right) => left - right);
+  if (!samples.length) {
+    return { samples: 0, medianPx: null, p95Px: null, maxPx: null, maxOverMedian: null };
+  }
+  const median = percentile(samples, 0.5);
+  const max = samples[samples.length - 1];
+  return {
+    samples: samples.length,
+    medianPx: round2(median),
+    p95Px: round2(percentile(samples, 0.95)),
+    maxPx: round2(max),
+    maxOverMedian: median > 0 ? round2(max / median) : null
+  };
+}
+
+/** Budget from the spec: max screen displacement <= 3x the median. */
+function motionIsSmooth(summary) {
+  return Boolean(summary) && summary.maxOverMedian != null && summary.maxOverMedian <= 3;
+}
+
+/** Budget from the spec: stable 1x playback p95 frame interval <= 20 ms. */
+function frameBudgetMet(summary) {
+  return Boolean(summary) && summary.p95FrameMs <= 20;
+}
+
+/** Budget from the spec: no long task (> 50 ms) in the stable window. */
+function longTaskBudgetMet(summary) {
+  return !summary || summary.count === 0;
+}
+
+module.exports = {
+  openBrowser,
+  collectFailures,
+  readRuntimeState,
+  configureFixture,
+  markFailure,
+  summarizeFrameTimes,
+  summarizeLongTasks,
+  summarizeMotion,
+  motionIsSmooth,
+  frameBudgetMet,
+  longTaskBudgetMet
+};

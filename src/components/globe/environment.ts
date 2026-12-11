@@ -14,10 +14,14 @@ const EARTH_COLOR = publicAssetUrl("/textures/earth_atmos_2048.jpg");
 const EARTH_NORMAL = publicAssetUrl("/textures/earth_normal_2048.jpg");
 const EARTH_SPECULAR = publicAssetUrl("/textures/earth_specular_2048.jpg");
 const EARTH_CLOUDS = publicAssetUrl("/textures/earth_clouds_1024.png");
+// NASA Black Marble 2016 night lights, public domain (see README attribution).
+const EARTH_NIGHT = publicAssetUrl("/textures/earth_night_2048.jpg");
 
 const STAR_COUNT = 1800;
 /** Radians per second: one slow drift so clouds move the same at any frame rate. */
 const CLOUD_DRIFT_RAD_PER_SEC = 0.033;
+/** Additive gain for the city-lights texture on the night side. */
+const NIGHT_LIGHT_INTENSITY = 1.4;
 
 /**
  * Latitude/longitude wireframe for the globe. Built as explicit segments so
@@ -185,13 +189,54 @@ export function createGlobeEnvironment(sceneTime: Date): GlobeEnvironment {
     textures.push(texture);
   };
 
-  // The color map is the only albedo texture — no bundled night-lights map.
+  // Uniforms live outside the material so a texture that finishes loading
+  // before the first compile still lands in the shader.
+  const nightUniforms = {
+    uNightMap: { value: null as THREE.Texture | null },
+    uHasNightMap: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(1, 0, 0) }
+  };
+
   const earthMat = new THREE.MeshPhongMaterial({
     shininess: 12,
     specular: new THREE.Color("#2b2f36"),
     emissive: new THREE.Color("#06122a"),
     emissiveIntensity: 0.85
   });
+  // Night lights ride on top of the Phong shading. The planet is never rotated,
+  // so the model normal already is the Earth-fixed world normal.
+  earthMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNightMap = nightUniforms.uNightMap;
+    shader.uniforms.uHasNightMap = nightUniforms.uHasNightMap;
+    shader.uniforms.uSunDir = nightUniforms.uSunDir;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vNightWorldNormal;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvNightWorldNormal = normalize(mat3(modelMatrix) * objectNormal);"
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform sampler2D uNightMap;
+uniform float uHasNightMap;
+uniform vec3 uSunDir;
+varying vec3 vNightWorldNormal;`
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+// City lights fade in across the terminator: 0 on the day side, full at night.
+// vMapUv only exists with USE_MAP, i.e. once the albedo texture has loaded.
+#ifdef USE_MAP
+  if (uHasNightMap > 0.5) {
+    float nightWeight = 1.0 - smoothstep(-0.15, 0.1, dot(normalize(vNightWorldNormal), normalize(uSunDir)));
+    totalEmissiveRadiance += texture2D(uNightMap, vMapUv).rgb * nightWeight * ${NIGHT_LIGHT_INTENSITY.toFixed(2)};
+  }
+#endif`
+      );
+  };
   loadTexture(EARTH_COLOR, (t) => {
     t.colorSpace = THREE.SRGBColorSpace;
     earthMat.map = t;
@@ -205,6 +250,13 @@ export function createGlobeEnvironment(sceneTime: Date): GlobeEnvironment {
   loadTexture(EARTH_SPECULAR, (t) => {
     earthMat.specularMap = t;
     earthMat.needsUpdate = true;
+  });
+  loadTexture(EARTH_NIGHT, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    nightUniforms.uNightMap.value = t;
+    nightUniforms.uHasNightMap.value = 1;
+    // The cool-blue emissive wash is only a fallback until the map arrives.
+    earthMat.emissiveIntensity = 0;
   });
 
   // The Earth stays fixed in the Earth-fixed frame: no rotation is ever applied.
@@ -251,6 +303,7 @@ export function createGlobeEnvironment(sceneTime: Date): GlobeEnvironment {
   const updateSun = (sunDir: Vector3) => {
     const direction = atmosphereMat.uniforms.uSunDir.value as THREE.Vector3;
     direction.set(sunDir.x, sunDir.y, sunDir.z).normalize();
+    nightUniforms.uSunDir.value.set(sunDir.x, sunDir.y, sunDir.z).normalize();
     sunLight.position.set(sunDir.x, sunDir.y, sunDir.z).multiplyScalar(8);
   };
   updateSun(sunDirectionScene(sceneTime));

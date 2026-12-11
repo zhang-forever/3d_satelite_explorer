@@ -53,6 +53,9 @@ describe("snapshot explorer", () => {
     window.localStorage.clear();
     window.localStorage.setItem("orbital-field:locale", JSON.stringify("en"));
     vi.stubGlobal("Worker", class { postMessage() {} terminate() {} });
+    // Disable the idle background preload: it can load groups between two
+    // assertions and turn a unique label into a duplicate on a busy machine.
+    vi.stubGlobal("requestIdleCallback", vi.fn());
   });
   afterEach(() => {
     cleanup();

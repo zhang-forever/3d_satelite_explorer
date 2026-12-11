@@ -14,6 +14,18 @@
 
 当前仓库提供手动更新脚本，没有自动调度。脚本只维护选中的两个目录，正常缓存有效期为 4 小时，不预取其他分组。以后如需定时更新，运行频率和发布权限须另行确认。
 
+`public/data/` 不进入版本库（已被 `.gitignore` 忽略），是本地生成物。每次准备快照或部署前都要运行 `npm run data:update -- --groups active,stations`，并核对命令输出的每个分组记录数：
+
+```bash
+npm run data:update -- --groups active,stations
+# active: <数量> records; fetched <时间>; current
+# stations: <数量> records; fetched <时间>; current
+```
+
+`active` 是完整公开目录，正常应在一万条以上；如果只有几十条，说明上游当时返回了不完整的快照，不要用这份数据构建或发布。`stations` 正常为十几到二十条。更新脚本只逐条校验记录格式，不限制条数，所以数量异常不会被脚本本身拦下，必须看输出确认。
+
+服务端在上游不可用时会把 `public/data/gp/<group>.json` 当作内置快照返回。这时分组响应带 `source: "bundled"`，数据状态面板显示「内置快照」和实际记录数，避免把不完整的回退数据当成完整目录。
+
 `project/scripts/data/update-static-data.mjs` 将记录和请求状态保存在本地 `.cache/static-data/<group>.json`，包含拒绝访问标记。迁移到其他执行环境时，需要保留这些状态；本次未配置云端缓存恢复或自动发布。
 
 - 成功下载必须是非空、且每条记录都有效的 OMM 数组，才会替换上次数据。
