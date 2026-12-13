@@ -1870,3 +1870,11 @@ summary:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* Chasing an object: the colour legend sits right on top of the planet in the
+   close-up, so it steps aside until the chase ends. */
+.app-shell:has(.sat-follow) .legend {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+}
