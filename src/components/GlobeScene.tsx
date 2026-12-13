@@ -414,12 +414,25 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
         }
       }
 
+      // Close-up: the generic instanced satellite icons balloon into large cyan
+      // silhouettes beside the detailed model. Hide that cloud while chasing;
+      // the glow points still mark where every other object is.
+      const chasing = Boolean(follow);
+      for (const group of Object.values(current?.groups ?? groups)) {
+        group.visible = !chasing;
+      }
+
       controls.update();
       // Point sprites are sized in device pixels, so the projection scale is
       // derived from the live drawing-buffer height every frame (it changes
       // with zoom, viewport and pixel ratio).
       glow.material.uniforms.uScale.value =
         renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      // Dense catalogs (Starlink, OneWeb) stack tens of thousands of additive
+      // dots into an opaque shell. Fade the layer with the drawn count so the
+      // Earth stays readable, while a lone satellite keeps its full brightness.
+      const drawnPoints = glow.points.geometry.drawRange.count;
+      glow.material.uniforms.uFade.value = Math.min(1, Math.max(0.38, 1.15 - drawnPoints / 22000));
       env.tick(dt);
 
       // Keep the info popup glued to its object. While following, the card is

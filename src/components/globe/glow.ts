@@ -160,6 +160,7 @@ const GLOW_VERTEX = /* glsl */ `
 `;
 
 const GLOW_FRAGMENT = /* glsl */ `
+  uniform float uFade;
   varying vec3 vColor;
   void main() {
     float d = length(gl_PointCoord - vec2(0.5));
@@ -170,7 +171,9 @@ const GLOW_FRAGMENT = /* glsl */ `
     // A near-white core keeps the dot legible on both black space and the
     // brightly lit day side of the Earth.
     vec3 tint = mix(vColor, vec3(1.0), core * 0.45);
-    gl_FragColor = vec4(tint, halo * 0.34 + core);
+    // uFade thins the layer when tens of thousands of additive dots stack up,
+    // so a dense shell never hides the planet underneath.
+    gl_FragColor = vec4(tint, (halo * 0.34 + core) * uFade);
     #include <colorspace_fragment>
   }
 `;
@@ -233,6 +236,7 @@ export function createGlowLayer(
     uniforms: {
       uScale: { value: 400 },
       uSize: { value: 0.022 },
+      uFade: { value: 1 },
       uS: motion.uS,
       uSpan: motion.uSpan,
       uOverrun: motion.uOverrun

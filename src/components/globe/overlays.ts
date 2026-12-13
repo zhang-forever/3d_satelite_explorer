@@ -133,7 +133,7 @@ export function createGlobeOverlays(): GlobeOverlays {
   const footprintBandMat = new THREE.MeshBasicMaterial({
     color: "#fbbf24",
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.42,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending
@@ -277,9 +277,10 @@ export function createGlobeOverlays(): GlobeOverlays {
     const vy = cz * ux - cx * uz;
     const vz = cx * uy - cy * ux;
 
-    // A GEO/HEO footprint wants to be wider than a hemisphere; clamp it so the
+    // Band width scales with the footprint, capped so a LEO ring stays a
+    // readable outline instead of a thick halo, and clamped for GEO/HEO so the
     // band can never wrap over the horizon onto the far side of the Earth.
-    const bandHalf = Math.max(0.01, Math.sin(halfAngle) * 0.1);
+    const bandHalf = Math.min(0.022, Math.max(0.008, Math.sin(halfAngle) * 0.045));
     const outerAngle = Math.min(Math.PI / 2 - 0.01, halfAngle + bandHalf);
     const innerAngle = Math.max(0.005, halfAngle - bandHalf);
 

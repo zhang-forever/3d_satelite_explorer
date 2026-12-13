@@ -23,7 +23,7 @@ import {
 export const MODEL_VIEW_DISTANCE: Record<string, number> = {
   payload: 0.72,
   starlink: 0.6,
-  iss: 1.1,
+  iss: 0.9,
   debris1: 0.4,
   debris2: 0.38,
   debris3: 0.42,
