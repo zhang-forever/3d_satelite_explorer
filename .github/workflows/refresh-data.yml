@@ -1,0 +1,50 @@
+name: Refresh data snapshots
+
+# 轨道根数每天都在变，星历外推的误差随时间增长。线上环境访问不到 CelesTrak
+# 时会回退到打包进应用的快照，所以快照需要定期重拉；提交后重新部署即可生效。
+on:
+  schedule:
+    # 每天 03:17 UTC（避开整点，减少上游限流概率）
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: "逗号分隔的分组 id（留空使用默认集合）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Fetch CelesTrak snapshots
+        env:
+          SNAPSHOT_GROUPS: ${{ inputs.groups }}
+        run: |
+          groups="${SNAPSHOT_GROUPS:-active,stations,last-30-days,starlink,oneweb,planet,gps-ops,glo-ops,galileo,beidou,weather,science,geo,cosmos-2251-debris,iridium-33-debris,fengyun-1c-debris}"
+          node project/scripts/data/update-static-data.mjs --groups "$groups"
+
+      - name: Commit refreshed snapshots
+        run: |
+          if git diff --quiet -- public/data; then
+            echo "Snapshots unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          git commit -m "chore: refresh CelesTrak snapshots"
+          git push
