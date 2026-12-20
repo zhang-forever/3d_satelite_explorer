@@ -159,7 +159,8 @@
 
 .stage-hint {
   position: absolute;
-  bottom: 74px;
+  /* Sits above the timeline, whose height varies as its controls wrap. */
+  bottom: calc(var(--timeline-height, 68px) + 22px);
   left: 50%;
   z-index: 1;
   padding: 0 10px;
@@ -544,11 +545,15 @@ input[type="number"] {
 }
 
 .selected-head h2 {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 
 .selected-head-actions {
   display: flex;
+  flex: 0 0 auto;
   gap: 6px;
 }
 
@@ -766,19 +771,58 @@ input[type="number"] {
   }
 }
 
-@media (max-width: 1120px) {
-  .inspector {
-    position: absolute;
-    right: 14px;
-    top: 78px;
-    bottom: 86px;
-    width: min(340px, calc(100vw - 330px));
-    border: 1px solid var(--line);
-    border-radius: 8px;
+/* Narrow desktop / tablet: compact the top bar and keep the timeline from
+   growing under the legend. The inspector owns a real grid column here. */
+@media (max-width: 1080px) and (min-width: 761px) {
+  .topbar {
+    gap: 4px;
+    padding: 6px;
   }
 
-  .right-rail-collapsed .inspector {
-    width: 66px;
+  .topbar .metric:first-child {
+    display: none;
+  }
+
+  .topbar .metric {
+    min-height: 30px;
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .topbar .metric small {
+    display: none;
+  }
+
+  .topbar .metric.wide {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    justify-content: flex-end;
+  }
+
+  .topbar .metric.wide svg {
+    display: none;
+  }
+
+  .topbar .metric.wide span {
+    overflow: hidden;
+    font-size: 11px;
+    text-overflow: ellipsis;
+  }
+
+  .topbar .icon-button {
+    min-width: 32px;
+    height: 32px;
+  }
+
+  .timeline {
+    padding: 8px;
+    row-gap: 6px;
+  }
+
+  .timeline-step {
+    padding: 0 6px;
   }
 }
 
@@ -856,22 +900,15 @@ input[type="number"] {
     display: none;
   }
 
-  /* Object totals stay in the catalog drawer; the clock takes the space. */
-  .topbar .metric:first-child {
+  /* Object totals and the clock stay in the catalog drawer / timeline, so the
+     remaining counter and the action buttons get the full row. */
+  .topbar .metric:first-child,
+  .topbar .metric.wide {
     display: none;
   }
 
-  .topbar .metric.wide {
-    flex: 1;
-    min-width: 0;
-    justify-content: flex-end;
-    overflow: hidden;
-  }
-
-  .topbar .metric.wide span {
-    overflow: hidden;
-    font-size: 11px;
-    text-overflow: ellipsis;
+  .topbar .metric:nth-child(2) {
+    margin-right: auto;
   }
 
   .topbar .icon-button {
@@ -882,6 +919,44 @@ input[type="number"] {
   .timeline {
     bottom: 10px;
     flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  /* Eight step buttons scroll sideways in one row instead of wrapping into a
+     second row that buries the globe. */
+  .timeline-steps {
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .timeline-steps::-webkit-scrollbar {
+    display: none;
+  }
+
+  .timeline-step {
+    flex: 0 0 auto;
+  }
+
+  .timeline-jump {
+    width: 100%;
+  }
+
+  .timeline-jump input[type="datetime-local"] {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .timeline-clock {
+    flex: 0 0 auto;
+  }
+
+  .timeline .range-label {
+    width: 100%;
+    min-width: 0;
   }
 
   .scene-vignette {
@@ -1078,7 +1153,9 @@ kbd {
   position: absolute;
   z-index: 2;
   left: 18px;
-  bottom: 88px;
+  /* Clear the timeline however many rows it wraps onto. The height is written
+     to the stage by ExplorerShell from a ResizeObserver. */
+  bottom: calc(var(--timeline-height, 68px) + 42px);
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1183,7 +1260,7 @@ kbd {
 
 .load-progress {
   position: relative;
-  height: 18px;
+  height: 22px;
   margin-bottom: 10px;
   border-radius: 6px;
   background: rgba(15, 23, 42, 0.85);
@@ -1193,15 +1270,21 @@ kbd {
 .load-progress-bar {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(90deg, rgba(8, 145, 178, 0.6), rgba(103, 232, 249, 0.4));
+  background: linear-gradient(90deg, rgba(8, 145, 178, 0.42), rgba(103, 232, 249, 0.24));
   transition: width 0.25s ease-out;
 }
 
 .load-progress small {
-  position: relative;
-  display: block;
-  padding: 2px 8px 0;
-  font-size: 10.5px;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
 }
 
 .catalog-item.pending {
@@ -1259,10 +1342,33 @@ kbd {
   color: var(--cyan);
 }
 
-@media (max-width: 1120px) {
+/* Up to laptop width the drawer overlays the stage and the timeline wraps onto
+   multiple rows, so the legend moves to the top-left corner instead of
+   fighting the timeline for the bottom edge. */
+@media (max-width: 1400px) {
   .legend {
-    bottom: 96px;
+    top: 74px;
+    bottom: auto;
     left: 12px;
+  }
+}
+
+@media (max-width: 1400px) and (min-width: 761px) {
+  .topbar,
+  .timeline,
+  .legend,
+  .stage-hint {
+    transition: opacity 0.16s ease;
+  }
+
+  /* The overlay drawer covers the left of the stage, so tuck the stage chrome
+     away instead of leaving half-clipped controls peeking out behind it. */
+  .app-shell.drawer-open .topbar,
+  .app-shell.drawer-open .timeline,
+  .app-shell.drawer-open .legend,
+  .app-shell.drawer-open .stage-hint {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -1717,6 +1823,31 @@ input[type="range"] {
   height: 6px;
 }
 
+/* Group mode lists every loaded catalog in two compact, scrollable columns. */
+.legend .legend-groups-item {
+  display: block;
+}
+
+.legend .legend-group-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  max-height: 132px;
+  padding-right: 4px;
+  overflow-y: auto;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+
+.legend-group-grid li {
+  min-width: 0;
+}
+
+.legend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .legend-line {
   height: 1px;
 }
@@ -1827,6 +1958,54 @@ input[type="range"] {
 /* Filter chips read better as 3 + 2 than 2 + 2 + 1 in the narrow rail. */
 .filter-panel .segmented {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.filter-panel .filter-group {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.filter-panel .filter-group > span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* Four orbit regimes sit better as a balanced 2 × 2 grid. */
+.filter-panel .filter-group .segmented {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.filter-reset {
+  width: 100%;
+  height: 32px;
+  margin-top: 14px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.filter-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(125, 211, 252, 0.04);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.filter-summary strong {
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detail-grid strong.stale-value {
+  color: var(--amber);
 }
 
 .catalog-item small {

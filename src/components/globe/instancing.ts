@@ -15,6 +15,7 @@ import {
   GLOW_SHADOW_DIM,
   SELECTED_COLOR,
   colorFor,
+  colorRgbFor,
   ensureGlowCapacity,
   lightLevel,
   shadowBlend,
@@ -27,7 +28,8 @@ export type InstancedIndexEntry = {
   index: number;
   /** Slot in the shared glow buffer, used to hide one dot while following. */
   glowIndex: number;
-  baseColor: string;
+  /** Legacy description field; the live pack writes numeric RGB instead. */
+  baseColor?: string;
   inShadow: boolean;
   /** Light fraction carried by the last pack, for in-place repaints. */
   light?: number;
@@ -204,11 +206,31 @@ function createVec3Attribute(capacity: number) {
  * instanceColor`, so tinting the material would corrupt every catalog hue and
  * the amber selection highlight.
  */
+/**
+ * On-screen size cap for the instanced icons. `uIconScale` is the projection
+ * scale in pixels per unit of angular size (kept in sync with the glow layer
+ * by the render loop); `uIconSize` is the icon's half-width in Earth radii.
+ * Together they let the vertex shader hold every icon under `uIconMaxPx`
+ * pixels however close the camera flies, so a zoomed-in shell stays a field of
+ * small markers instead of a wall of overlapping silhouettes.
+ */
+export const iconSizeUniforms = {
+  uIconScale: { value: 1200 },
+  uIconMaxPx: { value: 7 },
+  uIconSize: { value: 0.027 },
+  /** 0 hides the detailed meshes at overview zoom; 1 shows them up close. */
+  uIconFade: { value: 1 }
+};
+
 export function applyMotionShader(material: THREE.MeshBasicMaterial, motion: MotionUniforms) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uS = motion.uS;
     shader.uniforms.uSpan = motion.uSpan;
     shader.uniforms.uOverrun = motion.uOverrun;
+    shader.uniforms.uIconScale = iconSizeUniforms.uIconScale;
+    shader.uniforms.uIconMaxPx = iconSizeUniforms.uIconMaxPx;
+    shader.uniforms.uIconSize = iconSizeUniforms.uIconSize;
+    shader.uniforms.uIconFade = iconSizeUniforms.uIconFade;
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -218,7 +240,11 @@ export function applyMotionShader(material: THREE.MeshBasicMaterial, motion: Mot
         attribute vec3 aVelB;
         uniform float uS;
         uniform float uSpan;
-        uniform float uOverrun;`
+        uniform float uOverrun;
+        uniform float uIconScale;
+        uniform float uIconMaxPx;
+        uniform float uIconSize;
+        uniform float uIconFade;`
       )
       .replace(
         "#include <project_vertex>",
@@ -240,6 +266,11 @@ export function applyMotionShader(material: THREE.MeshBasicMaterial, motion: Mot
             + (-2.0 * s3 + 3.0 * s2) * aPosB
             + (s3 - s2) * uSpan * aVelB;
         }
+        // Cap the apparent size: satellites close to the camera would otherwise
+        // balloon into silhouettes that bury the planet.
+        float iconDist = distance( cameraPosition, motionCenter );
+        motionLocal *= uIconFade
+          * min( 1.0, ( uIconMaxPx * iconDist ) / ( uIconScale * uIconSize ) );
         mvPosition = modelViewMatrix * vec4( motionCenter + motionLocal, 1.0 );
         gl_Position = projectionMatrix * mvPosition;
         `
@@ -410,6 +441,7 @@ export function placeObjects({
 
   const reusableColor = new THREE.Color();
   const selectedColor = new THREE.Color(SELECTED_COLOR);
+  const baseRgb = { r: 0, g: 0, b: 0 };
 
   // The glow layer mirrors the same list, so it is written here instead of in
   // a second pass over 16k objects.
@@ -462,14 +494,14 @@ export function placeObjects({
     buffers.velB[velocityBase + 1] = velB?.y ?? 0;
     buffers.velB[velocityBase + 2] = velB?.z ?? 0;
 
-    const baseHex = colorFor(obj, colorMode);
+    colorRgbFor(obj, colorMode, baseRgb);
     const light = lightLevel(obj);
     const isSelected = obj.id === selectedId;
     if (isSelected) {
       mesh.setColorAt(index, selectedColor);
     } else {
-      reusableColor.set(baseHex);
-      reusableColor.multiplyScalar(shadowBlend(colorMode, light));
+      const blend = shadowBlend(colorMode, light);
+      reusableColor.setRGB(baseRgb.r * blend, baseRgb.g * blend, baseRgb.b * blend);
       mesh.setColorAt(index, reusableColor);
     }
 
@@ -481,7 +513,6 @@ export function placeObjects({
         group: type,
         index,
         glowIndex,
-        baseColor: baseHex,
         inShadow: obj.inShadow,
         light,
         object: obj
@@ -491,7 +522,6 @@ export function placeObjects({
       entry.group = type;
       entry.index = index;
       entry.glowIndex = glowIndex;
-      entry.baseColor = baseHex;
       entry.inShadow = obj.inShadow;
       entry.light = light;
       entry.object = obj;
@@ -523,13 +553,13 @@ export function placeObjects({
       glowColors[glowBase + 1] = selectedColor.g;
       glowColors[glowBase + 2] = selectedColor.b;
     } else {
-      reusableColor.set(baseHex);
-      if (colorMode !== "shadow") {
-        reusableColor.multiplyScalar(GLOW_SHADOW_DIM + (1 - GLOW_SHADOW_DIM) * light);
-      }
-      glowColors[glowBase] = reusableColor.r;
-      glowColors[glowBase + 1] = reusableColor.g;
-      glowColors[glowBase + 2] = reusableColor.b;
+      const glowBlend =
+        colorMode === "shadow"
+          ? 1
+          : GLOW_SHADOW_DIM + (1 - GLOW_SHADOW_DIM) * light;
+      glowColors[glowBase] = baseRgb.r * glowBlend;
+      glowColors[glowBase + 1] = baseRgb.g * glowBlend;
+      glowColors[glowBase + 2] = baseRgb.b * glowBlend;
     }
     glowIndex += 1;
   }

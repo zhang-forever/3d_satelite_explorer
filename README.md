@@ -7,7 +7,7 @@
 > **Hosted version / 托管版本：** [Orbital Field · 轨道场](https://orbital-field.zzyyss298.chatgpt.site) — maintained as a separate Sites project; this repository neither contains its source nor deploys it. 托管版由独立的 Sites 项目维护，本仓库不包含其源码，也不会自动更新或部署它。发布记录见 [公开发布记录](project/docs/sites-publication.md)。
 
 <p align="center">
-  <strong>A real-time 3D tracker for 16,000+ satellites, debris, and rocket bodies — live CelesTrak data, rendered in the browser.</strong>
+  <strong>A real-time 3D tracker for 20,000+ satellites, debris, and rocket bodies — live CelesTrak data, rendered in the browser.</strong>
 </p>
 
 <p align="center">
@@ -36,56 +36,79 @@
 
 ### Features
 
+> Feature survey and gap analysis against N2YO, Heavens-Above, SatVis, KeepTrack, Stuff in Space and desktop tools: [project/docs/feature-survey.md](project/docs/feature-survey.md).
+
 **🌍 3D Globe (Three.js)**
 - Textured Earth with normal and specular maps, drifting clouds, atmospheric glow, and a procedural starfield.
-- Instanced rendering for up to **16,000** objects, with a distinct mesh per class: payload (bus, solar panels, dish), rocket body (cylinder with nose cone), debris (irregular tetrahedron), and unknown (sphere).
+- Full-catalog rendering (all **20,000+** loaded objects) with a distinct mesh per class: payload (bus, solar panels, dish), rocket body (cylinder with nose cone), debris (irregular tetrahedron), and unknown (sphere).
+- **Zoom-aware detail.** At overview distance the additive glow layer carries the swarm while the per-object meshes are skipped; zooming in fades the detailed icons back in, so the Earth stays readable and the frame budget stays free.
 - **Eclipse shading** dims objects inside Earth's shadow, and a day/night terminator great circle is drawn from the Sun's sub-solar point.
 - Click any object to select it (GPU raycasting). The camera auto-rotates with damped `OrbitControls`.
 - The selected object gets an inertial **orbit track**, a **ground track**, a **footprint** coverage circle, and a highlight ring.
+- **Sky view overlay** (top-bar eye button) replaces the globe with a ground-level all-sky dome built from the live store positions — no extra propagation.
 
 **📡 Live Data & Catalogs**
 - 18 color-coded CelesTrak groups: Active, Stations, Last 30 days, Starlink, OneWeb, Planet, GPS, GLONASS, Galileo, BeiDou, Weather, Science, GEO, three debris clouds (COSMOS 2251 / IRIDIUM 33 / Fengyun-1C), Potential Decays, and the GEO Protected Zone.
-- Only Active loads at startup; the rest load and unload on demand and are merged into a single propagation set.
+- Active loads first; the remaining groups preload politely in the background (three at a time) and can be toggled individually. Everything is merged into a single deduplicated propagation set.
 - **Server-side cache** (`.cache/celestrak`, overridable with `CELESTRAK_CACHE_DIR`, 4-hour TTL) with conditional requests, request coalescing, atomic writes, and stale-on-error fallback. Repeated source errors trigger persistent cooldowns; HTTP 403/404 responses stop automatic downloads until the issue is reviewed.
 
 **⏱️ Propagation & Time**
 - SGP4 via [`satellite.js`](https://github.com/shashwatak/satellite-js), running in a **Web Worker** so propagation stays off the UI thread. Frame rate depends on the device and the number of loaded objects.
-- Time controls: play/pause, speed multipliers (0× / 1× / 10× / 60× / 600×), a −24 h…+24 h scrub slider, and a "live" reset.
+- Time controls: play/pause, forward and reverse speed multipliers (±1× / ±10× / ±60× / ±600× plus 0×), step buttons, an exact local date/time picker, a −24 h…+24 h scrub slider, and a "live" reset.
 
 **🔍 Filters**
-- Free-text search over name / NORAD ID / international designator.
-- Class filter (all / payload / debris / rocket / unknown), a debris toggle, and a min–max altitude band.
+- Ranked free-text search over name / NORAD ID / international designator (exact IDs and prefixes first), with quick picks, ↑/↓ keyboard navigation, and a <kbd>/</kbd> shortcut that opens and focuses search.
+- Filters for class (all / payload / debris / rocket / unknown), debris toggle, altitude band, orbit regime, sun-synchronous only, inclination, and launch year.
 
 **🛸 Orbit Analysis**
-- **Rendezvous scan** — compares the selected primary against every loaded object and reports close approaches within a chosen window (6–72 h) and miss distance (5–200 km): time of closest approach, miss distance, relative speed, current separation, and sub-point.
-- **Pass prediction** — visible passes over an observer (manual lat/lon or browser geolocation) in the next 48 h, filtered by minimum elevation, with rise/set azimuths, peak elevation, and duration.
+- **Rendezvous scan** — compares the selected primary against every loaded object within a chosen window (6–72 h) and miss distance (5–200 km), reporting closest approach, miss distance, relative speed, current separation and sub-point. Results can be narrowed to a secondary class **before the worker sweep** (payload / debris / rocket / unknown), sorted by miss distance, time, relative speed or current range, text-filtered, and exported to CSV.
+- **Pass prediction** — 24 h / 48 h / 7-day passes for the observer: manual lat/lon, browser geolocation, persisted coordinates, or an offline 30-city **place preset**; minimum-elevation and visible-only filters; rise/peak/set azimuths, peak elevation, duration, sun elevation at peak, polar sky plot, jump-to-pass, CSV export and **`.ics` calendar export with a 10-minute alarm**.
+- **Sky now** analysis tab — all-sky dome plus elevation-sorted list of everything above the observer's horizon from live store positions, with min-elevation and visible-only filters.
+- **Observer view** in the inspector — azimuth, elevation, slant range, range rate, horizon status, observer sun elevation, and radio **Doppler shift / shifted frequency** for a persisted carrier frequency (MHz). Pass rows also show rise/peak/set Doppler when a frequency is set.
+- **Next sun/shadow crossing** — bisects the next 50 % sunlight/shadow transition within 24 h using the renderer's conical shadow model.
+- **Same launch** — a button on the selected object searches every catalog for the same international designator prefix (e.g. `1998-067`).
 
 **✨ Quality-of-life**
-- **Watchlist** — starred objects, persisted in `localStorage`.
-- **Export** — selected object's OMM record as JSON.
+- **Watchlist** — starred objects persisted in `localStorage`, plus upcoming visible passes in the next 24 h computed in a dedicated worker. Optional **pass alerts** (5–30 min lead time) show an in-page banner and, with permission, a browser notification; alerts fire while the page is open, and the `.ics` export covers closed-page reminders.
+- **Exports** — OMM JSON, currently visible catalog CSV, predicted-pass CSV, conjunction CSV, and `.ics` calendars for selected passes or watchlist passes (formula-injection guarded CSV with UTF-8 BOM).
+- **Catalog overview** on the data-status page — counts by class and regime, an altitude-band histogram, and the largest loaded groups.
+- **Red night mode** (Tools) for dark-adapted observing, and **fullscreen** toggle.
 - Bilingual UI (中文 / English), auto-detected from browser, toggleable.
+- Shareable URL state (selection, time, speed, filters, observer, loaded catalogs, colour mode) and a session screenshot button.
 - Collapsible side rails and panels.
 
 ### ⚡ Performance
 
-The scene updates once per second with up to 16k objects on screen. The hot paths minimize per-object allocation and keep expensive work off the UI thread:
+The scene updates once per second with the full ~20k-object catalog on screen. The hot paths minimize per-object allocation and keep expensive work off the UI thread:
 
 - **Struct-of-arrays propagation.** The worker writes into reusable
   `Float32Array` buffers (`propagateBatch`) and posts one flat snapshot per
-  update instead of allocating 16,000 objects; the main thread patches a pool
+  update instead of allocating 20,000 objects; the main thread patches a pool
   of plain objects in place. Typed-array snapshots still incur copying and
   allocation at the thread boundary.
 - **Decoupled analysis cadence.** The 48 h pass list is recomputed at most once
   a minute, and the orbit track every 5 s, rather than on every tick. The
   rendezvous sweep runs when the selection or settings change (or on <kbd>S</kbd>
   / Rescan) and reports progress instead of restarting every second.
-- **A separate thread for scans.** A full 16k-object close-approach sweep takes
-  seconds, so it runs on a second worker and never stalls the globe.
+- **A separate thread for scans.** A full 20k-object close-approach sweep takes
+  seconds, so it runs on a second worker and never stalls the globe. Class
+  filters run inside that worker before propagation, and watchlist pass planning
+  runs in a third worker touching only the watched records. The sky dome and
+  observer look angles are derived from the store's live positions without any
+  extra SGP4 pass.
 - **Deterministic de-duplication.** Objects listed in several catalogs
   (Starlink is also "active") are propagated and drawn once, keyed by NORAD id.
-- **Cheaper per-frame work.** Cached `Intl` formatters, identity-seeded
-  instance matrices written as three floats, O(1) hit-testing, no
-  `preserveDrawingBuffer`, and instance buffers that start small and grow.
+- **Zoom-aware drawing.** Beyond ~3.6 Earth radii the 20k instanced meshes are
+  not drawn at all (the glow layer covers them); a smooth fade brings them in
+  as the camera closes in. Detail points are size-capped so close fly-bys never
+  turn into a wall of overlapping silhouettes.
+- **Readable dense views.** Additive glow brightness and point size adapt to
+  both the drawn count and camera distance, so a 20k-object shell stays a fine
+  swarm instead of washing out the Earth.
+- **Cheaper per-frame work.** Cached `Intl` formatters, linear-space numeric RGB
+  computed without per-object hex parsing, identity-seeded instance matrices
+  written as three floats, O(1) GPU hit-testing, no `preserveDrawingBuffer`,
+  and instance buffers that start small and grow.
 
 ### Tech Stack
 
@@ -180,36 +203,34 @@ src/
     page.tsx              # renders <ExplorerShell />
     globals.css           # entry stylesheet; imports src/app/styles/*
     icon.svg              # favicon
-    styles/               # base.css, panels.css, stage.css
-  components/
-    ExplorerShell.tsx     # shell wiring; rail, top bar, timeline, inspector
-    ExplorerDrawer.tsx    # rail drawer pages + inspector body
-    ExplorerChrome.tsx    # panel frame, search, legend, tools, shortcuts
-    ExplorerPanels.tsx    # catalog, filter, status, watchlist panels
-    ExplorerAnalysis.tsx  # rendezvous/passes pages + selected inspector
-    ExplorerRail.tsx      # left rail navigation
-    ExplorerTopBar.tsx    # scene clock + counts
-    ExplorerTimeline.tsx  # playback controls and scrubber
-    CustomImportPanel.tsx # TLE/OMM import
-    PassSkyPlot.tsx       # polar sky plot for one pass
-    ErrorBoundary.tsx     # render fallback
+    styles/               # base.css, panels.css, stage.css, features.css
+  components/             # 14 components: shell, drawers, panels, analysis
+                          # pages, timeline, sky dome, observer fields,
+                          # TLE/OMM import, polar sky plot, error boundary
     GlobeScene.tsx        # Three.js canvas and render loop
+    ObserverFields.tsx    # city presets + lat/lon + geolocation controls
+    SkyView.tsx           # all-sky dome ("Sky now" tab + stage overlay)
     globe/                # 11 modules: environment, followCamera, glow,
                           # GlobeCards, instancing, modelParts, models,
                           # overlays, picking, runtime, storePack (store → GPU)
-  hooks/                  # 9 hooks: catalog loader, filters, shortcuts,
-                          # orbit analysis, persistence, playback clock,
-                          # propagation worker, scene store, URL state
-  lib/                    # 16 modules: orbit-{types,elements,propagate,analyze},
+  hooks/                  # 11 hooks: catalog loader, filters, shortcuts,
+                          # orbit analysis, pass alerts, persistence,
+                          # playback clock, propagation worker, scene store,
+                          # URL state, watchlist pass planner
+  lib/                    # 23 modules: orbit-{types,elements,propagate,analyze},
                           # motion, sceneStore, tle, catalogs, celestrakCache,
                           # dataAccess, passes, propagationWorker, i18n,
                           # explorer-types (shared types + constants),
-                          # explorer-utils (formatters, API helpers, browser probes)
+                          # explorer-utils (formatters, API helpers, browser probes),
+                          # export (CSV builders + download), insights,
+                          # observer (look angles + Doppler), places, ics
+                          # (calendar export), passPlan + passPlanWorker
 project/                  # repository support files (not shipped)
   config/                 # eslint and vitest configuration
-  docs/                   # guides, release records, README screenshot
+  docs/                   # guides, release records, README screenshot,
+                          # feature-survey.md (peer survey + gap analysis)
   scripts/                # build / data / runtime scripts
-  tests/                  # 20 Vitest suites + setup.ts
+  tests/                  # 31 Vitest suites + setup.ts
 public/                   # Earth textures
 ```
 
@@ -249,52 +270,65 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 
 ### 功能特性
 
+> 与 N2YO、Heavens-Above、SatVis、KeepTrack、Stuff in Space 及桌面工具的调研与差距分析：[project/docs/feature-survey.md](project/docs/feature-survey.md)。
+
 **🌍 3D 地球 (Three.js)**
 - 带法线/高光贴图的地球、动态云层、大气辉光，以及程序生成的星空。
-- 实例化（InstancedMesh）渲染，最多同时显示 **16,000** 个物体；按类型使用不同几何体：载荷（本体、太阳能板、天线）、火箭体（柱体 + 锥头）、碎片（不规则四面体）、未知（球体）。
+- 全量渲染已加载的 **20,000+** 个物体，按类型使用不同几何体：载荷（本体、太阳能板、天线）、火箭体（柱体 + 锥头）、碎片（不规则四面体）、未知（球体）。
+- **按缩放层级切换细节**：远景只绘制叠加辉光点层并跳过全部实例网格，拉近后细节图标平滑淡入，地球始终清晰、帧预算更宽裕。
 - **地影遮蔽**：处于地球阴影中的物体自动变暗，并根据太阳直下点绘制昼夜分界的大圆。
 - 点击任意物体即可选中（GPU 射线拾取）；相机自动旋转，`OrbitControls` 带阻尼。
 - 选中物体后显示惯性系轨道线、星下点轨迹、地面覆盖圈和高亮环。
+- **天空视图叠加层**（顶栏眼睛按钮）用基于实时场景位置的地面仰视全天穹顶替换地球视图，无需额外传播计算。
 
 **📡 实时数据与目录**
 - 18 个带配色的 CelesTrak 分组：活跃物体、空间站、近 30 天、Starlink、OneWeb、Planet、GPS、GLONASS、Galileo、北斗、气象、科学、地球同步、三个碎片云（COSMOS 2251 / IRIDIUM 33 / 风云一号 C）、潜在再入，以及 GEO 保护区。
-- 启动时只加载活跃物体；其他分组按需加载或卸载，全部合并进同一个传播集合。
+- 启动时先加载活跃物体；其余分组在后台以最多 3 路并发温和预加载，也可单独开关；全部合并进同一个按 NORAD 去重的传播集合。
 - **服务端缓存**（默认 `.cache/celestrak`，可用 `CELESTRAK_CACHE_DIR` 覆盖，4 小时有效期）支持条件请求、并发请求合并和原子写入。上游出错时回退到旧缓存，并记录冷却状态；遇到 HTTP 403/404 会停止自动下载，待人工排查后恢复。
 
 **⏱️ 轨道传播与时间**
 - 通过 [`satellite.js`](https://github.com/shashwatak/satellite-js) 计算 SGP4，并放在 Web Worker 中执行，避免阻塞界面。实际帧率取决于设备性能和加载规模。
-- 时间控制：播放/暂停，倍速（0× / 1× / 10× / 60× / 600×），−24 h…+24 h 拖动滑块，以及"实时"复位。
+- 时间控制：播放/暂停，正放与倒放倍速（±1× / ±10× / ±60× / ±600× 及 0×）、步进按钮、精确本地日期时间选择器、−24 h…+24 h 拖动滑块，以及"实时"复位。
 
 **🔍 筛选**
-- 按名称 / NORAD ID / 国际编号进行文本搜索。
-- 类型筛选（全部 / 载荷 / 碎片 / 火箭体 / 未知）、碎片开关，以及高度上下限区间。
+- 按名称 / NORAD ID / 国际编号进行带排序的文本搜索（精确编号与名称前缀优先），支持快速选择、↑/↓ 键盘导航，以及 <kbd>/</kbd> 快捷键直接打开并聚焦搜索。
+- 支持类型（全部 / 载荷 / 碎片 / 火箭体 / 未知）、碎片开关、高度区间、轨道类型、仅太阳同步轨道、倾角区间与发射年份筛选。
 
 **🛸 轨道分析**
-- **交会扫描**：把选中的主目标与全部已加载物体逐一比对，在指定窗口（6–72 小时）和阈值距离（5–200 km）内找出最近接近事件，输出最近接近时刻、最近距离、相对速度、当前距离和星下点位置。
-- **过境预测**：计算未来 48 小时内观测点（手动输入经纬度或浏览器定位）可见的过境，支持最低仰角筛选，给出升起/落下方位、最高仰角和持续时长。
+- **交会扫描**：在 6–72 小时窗口、5–200 km 阈值内比对主目标与全部已加载物体，输出最近接近时刻、最近距离、相对速度、当前距离与星下点。可在 Worker 扫描前按副目标类型（载荷 / 碎片 / 火箭体 / 未知）过滤，结果支持按距离、时刻、相对速度或当前距离排序、按名称/NORAD 文本筛选，并导出 CSV。
+- **过境预测**：24 小时 / 48 小时 / 7 天过境表，支持手动经纬度、浏览器定位、本地记忆坐标或 30 个城市的离线**地点预设**；最低仰角与仅可目视筛选；升起/最高/落下方位、最高仰角、持续时长、最高点太阳高度、极坐标天空图、跳转到过境、CSV 导出，以及带 10 分钟提醒的 **`.ics` 日历导出**。
+- **头顶天空（Sky now）**分析页：基于实时场景位置的全天穹顶与按仰角排序的列表，支持最低仰角与只看可目视物体。
+- **观测者视角**（检查器）：方位角、仰角、斜距、距离变化率、地平线状态、观测点太阳高度，以及输入并记住无线电频率（MHz）后的**多普勒频移**与偏移后频率；设置频率后过境展开行也会显示升起/最高/落下的多普勒值。
+- **下次光影变化**：用与渲染一致的锥形地影模型，二分求出未来 24 小时内下一次 50% 光照/阴影转换时刻。
+- **同次发射**：选中物体上的按钮按国际编号前缀（如 `1998-067`）检索全部已加载目录。
 
 **✨ 易用性**
-- **关注列表**：为物体加星标，保存在 `localStorage`。
-- **导出**：将选中物体的 OMM 记录导出为 JSON。
+- **关注列表**：星标物体保存在 `localStorage`；关注列表抽屉展示未来 24 小时可见过境（独立 Worker 计算）。可选**过境提醒**（提前 5–30 分钟），同时显示页内横幅并在授权后发送浏览器通知；页面需保持打开，关闭后的提醒由 `.ics` 日历承担。
+- **导出**：OMM JSON、当前可见目录 CSV、过境 CSV、交会 CSV，以及选中目标或关注列表过境的 `.ics` 日历（CSV 带公式注入防护与 UTF-8 BOM）。
+- **目录概览**：数据状态页展示按类型/轨道类型的计数、高度分布直方图与最大分组。
+- **红光夜视模式**（工具页，适合暗适应观测）与**全屏**开关。
 - 中英双语界面，根据浏览器自动识别，可手动切换。
+- 可分享 URL 状态（选中目标、时间、倍速、筛选、观测点、已加载分组、着色方式）与截图按钮。
 - 可折叠的侧栏与面板。
 
 ### ⚡ 性能优化
 
-场景每秒更新一次，屏幕上最多同时显示 1.6 万个物体。热路径尽量减少逐对象分配，并把昂贵计算移出主线程：
+场景每秒更新一次，屏幕上同时显示完整的约 2 万物体的已加载目录。热路径尽量减少逐对象分配，并把昂贵计算移出主线程：
 
 - **结构体拆分数组（SoA）传播。** Worker 把结果写入可复用的 `Float32Array` 缓冲（`propagateBatch`），
-  每次更新只投递一份扁平快照，而不是分配 16,000 个新对象；主线程用对象池原地回填。
+  每次更新只投递一份扁平快照，而不是分配 20,000 个新对象；主线程用对象池原地回填。
   TypedArray 在线程间传递仍有复制和分配，实际帧率取决于设备和加载规模。
 - **分析计算与时钟解耦。** 48 小时过境列表最多每分钟重算一次，轨道轨迹每 5 秒重算一次，
   不再跟随每一次时钟更新。交会扫描只在选中目标或参数变化时触发（或按 <kbd>S</kbd>、
   点「重新扫描」），并实时显示进度，而不是每秒从头重扫。
-- **扫描使用独立线程。** 全量 1.6 万目标的接近事件扫描需要数秒，因此放在第二个 Worker 中，
-  不会阻塞地球旋转。
+- **扫描使用独立线程。** 全量 2 万目标的接近事件扫描需要数秒，因此放在第二个 Worker 中，
+  不会阻塞地球旋转。类型筛选在 Worker 内、传播之前完成；关注列表过境规划放在第三个 Worker，
+  只处理关注记录；天空穹顶与观测者视角直接复用场景 store 的实时位置，不增加 SGP4 计算。
 - **确定性去重。** 同时出现在多个分组里的物体（Starlink 也属于「活跃物体」）按 NORAD 编号
   只传播、只渲染一次。
-- **更省的逐帧开销。** 缓存 `Intl` 格式化器、实例矩阵一次性写入单位阵后只更新三个浮点、
-  O(1) 拾取、去掉 `preserveDrawingBuffer`、实例缓冲按需扩容。
+- **按缩放层次绘制。** 相机距离超过约 3.6 个地球半径时不绘制 2 万个实例网格（由辉光层承担显示），拉近时平滑淡入；细节点尺寸设上限，贴近观察也不会糊成一片。
+- **密集场景可读性。** 叠加辉光亮度与点大小随绘制数量和相机距离自适应，2 万物体的壳层保持为细腻的星点而不是盖住地球的光斑。
+- **更省的逐帧开销。** 缓存 `Intl` 格式化器、在线性空间用数值 RGB 计算颜色（不再逐对象解析十六进制字符串）、实例矩阵一次性写入单位阵后只更新三个浮点、O(1) GPU 拾取、去掉 `preserveDrawingBuffer`、实例缓冲按需扩容。
 
 ### 技术栈
 
@@ -388,23 +422,32 @@ src/
     page.tsx              # 渲染 <ExplorerShell />
     globals.css           # 样式入口，引入 src/app/styles/*
     icon.svg              # 站点图标
-    styles/               # base.css、panels.css、stage.css
-  components/             # 12 个组件：外壳、抽屉、面板、分析页、时间轴等
+    styles/               # base.css、panels.css、stage.css、features.css
+  components/             # 14 个组件：外壳、抽屉、面板、分析页、时间轴、
+                          # 天空穹顶、观测点输入、TLE/OMM 导入、天空图等
+    GlobeScene.tsx        # Three.js 画布与渲染循环
+    ObserverFields.tsx    # 城市预设 + 经纬度 + 定位控件
+    SkyView.tsx           # 全天穹顶（「头顶天空」页签 + 舞台叠加层）
     globe/                # 11 个模块：environment、followCamera、glow、
                           # GlobeCards、instancing、modelParts、models、
                           # overlays、picking、runtime、storePack（store → GPU）
-  hooks/                  # 9 个 hook：目录加载、筛选、快捷键、轨道分析、
-                          # 持久化、播放时钟、传播 Worker、场景 store、URL 状态
-  lib/                    # 16 个模块：orbit-{types,elements,propagate,analyze}、
+  hooks/                  # 11 个 hook：目录加载、筛选、快捷键、轨道分析、
+                          # 过境提醒、持久化、播放时钟、传播 Worker、
+                          # 场景 store、URL 状态、关注列表过境规划
+  lib/                    # 23 个模块：orbit-{types,elements,propagate,analyze}、
                           # motion、sceneStore、tle、catalogs、celestrakCache、
                           # dataAccess、passes、propagationWorker、i18n、
                           # explorer-types（共享类型与常量）、
-                          # explorer-utils（格式化、API 辅助、浏览器探测）
+                          # explorer-utils（格式化、API 辅助、浏览器探测）、
+                          # export（CSV 构建与下载）、insights、observer
+                          # （观测视角 + 多普勒）、places、ics（日历导出）、
+                          # passPlan + passPlanWorker
 project/                  # 仓库辅助文件（不随应用发布）
   config/                 # eslint 与 vitest 配置
-  docs/                   # 指南、发布记录、README 截图
+  docs/                   # 指南、发布记录、README 截图、
+                          # feature-survey.md（竞品调研与差距分析）
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 20 个 Vitest 套件 + setup.ts
+  tests/                  # 31 个 Vitest 套件 + setup.ts
 public/                   # 地球贴图
 ```
 

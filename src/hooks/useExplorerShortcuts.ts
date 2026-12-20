@@ -80,6 +80,14 @@ export function useExplorerShortcuts({
           e.preventDefault();
           setAutoRotate((value) => !value);
           break;
+        case "/":
+          e.preventDefault();
+          setActiveDrawer("search");
+          // The drawer mounts asynchronously; focus once its input exists.
+          window.requestAnimationFrame(() => {
+            document.querySelector<HTMLInputElement>('.drawer-search input[type="search"]')?.focus();
+          });
+          break;
         case "s":
         case "S":
           e.preventDefault();

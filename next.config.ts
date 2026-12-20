@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   basePath,
   distDir: snapshotMode ? ".next-static" : ".next",
+  // The floating dev badge sits over the bottom-left rail button (Tools).
+  devIndicators: false,
   async headers() {
     return [
       {

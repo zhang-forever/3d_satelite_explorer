@@ -5,6 +5,7 @@ import clsx from "clsx";
 import {
   Clock3,
   Database,
+  Eye,
   Home,
   Languages,
   LocateFixed,
@@ -32,6 +33,9 @@ type ExplorerTopBarProps = {
   onRefresh: () => void;
   /** Fly back to the opening overview; also leaves the chase view. */
   onResetView: () => void;
+  /** Toggle the ground-level sky overlay. */
+  skyView?: boolean;
+  onToggleSkyView?: () => void;
 };
 
 export const ExplorerTopBar = memo(function ExplorerTopBar({
@@ -44,7 +48,9 @@ export const ExplorerTopBar = memo(function ExplorerTopBar({
   onToggleAutoRotate,
   onToggleLocale,
   onRefresh,
-  onResetView
+  onResetView,
+  skyView = false,
+  onToggleSkyView
 }: ExplorerTopBarProps) {
   const { visibleCount } = useSceneCounts(store);
   return (
@@ -67,6 +73,18 @@ export const ExplorerTopBar = memo(function ExplorerTopBar({
             timestamps; the 1 Hz tick corrects the text immediately after. */}
         <span suppressHydrationWarning>{formatDateTime(sceneTime)}</span>
       </div>
+      {onToggleSkyView ? (
+        <button
+          className={clsx("icon-button", skyView && "toggled")}
+          type="button"
+          onClick={onToggleSkyView}
+          aria-pressed={skyView}
+          aria-label={t.skyView}
+          title={t.skyView}
+        >
+          <Eye size={18} />
+        </button>
+      ) : null}
       <button
         className="icon-button"
         type="button"
@@ -81,11 +99,18 @@ export const ExplorerTopBar = memo(function ExplorerTopBar({
         type="button"
         onClick={onToggleAutoRotate}
         aria-pressed={autoRotate}
+        aria-label={t.autoRotate}
         title={`${t.autoRotate} (A)`}
       >
         <RotateCw size={18} />
       </button>
-      <button className="icon-button" type="button" onClick={onToggleLocale} title={t.language}>
+      <button
+        className="icon-button"
+        type="button"
+        onClick={onToggleLocale}
+        aria-label={t.language}
+        title={t.language}
+      >
         <Languages size={18} />
       </button>
       <button
@@ -93,6 +118,7 @@ export const ExplorerTopBar = memo(function ExplorerTopBar({
         type="button"
         onClick={onRefresh}
         aria-busy={busy}
+        aria-label={IS_SNAPSHOT_MODE ? t.refreshSnapshot : t.refresh}
         title={IS_SNAPSHOT_MODE ? t.refreshSnapshot : t.refresh}
       >
         <RefreshCw size={18} className={busy ? "spin" : undefined} />

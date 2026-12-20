@@ -8,7 +8,7 @@
  * a subscription, and React only subscribes to the few numbers a panel shows.
  */
 import { PROPAGATION_SHADOW, PROPAGATION_VALID, type PropagatedObject } from "@/lib/orbit";
-import { ALL_ORBIT_REGIMES, DEFAULT_INCLINATION_MAX, DEFAULT_INCLINATION_MIN } from "@/lib/explorer-types";
+import { ALL_ORBIT_REGIMES, DEFAULT_INCLINATION_MAX, DEFAULT_INCLINATION_MIN, RENDER_LIMIT } from "@/lib/explorer-types";
 
 import type {
   PropagationSnapshot,
@@ -39,6 +39,39 @@ function sameRegimes(left: readonly OrbitRegime[], right: readonly OrbitRegime[]
   return left.length === right.length && left.every((regime, index) => regime === right[index]);
 }
 
+/**
+ * Rank used to order search hits: exact identifiers first, then name prefixes,
+ * word starts, substrings and finally identifier substrings. Lower is better.
+ */
+const SEARCH_RANK_COUNT = 7;
+
+function wordStartIndex(text: string, needle: string): number {
+  let from = 0;
+  while (from <= text.length - needle.length) {
+    const index = text.indexOf(needle, from);
+    if (index < 0) return -1;
+    if (index === 0 || !/[a-z0-9]/.test(text[index - 1])) return index;
+    from = index + 1;
+  }
+  return -1;
+}
+
+function searchRank(
+  needle: string,
+  noradId: string,
+  nameKey: string,
+  objectIdKey: string
+): number {
+  if (noradId === needle) return 0;
+  if (nameKey === needle) return 1;
+  if (nameKey.startsWith(needle)) return 2;
+  if (objectIdKey && objectIdKey.startsWith(needle)) return 3;
+  if (wordStartIndex(nameKey, needle) >= 0) return 4;
+  if (nameKey.includes(needle)) return 5;
+  if (noradId.includes(needle) || (objectIdKey && objectIdKey.includes(needle))) return 6;
+  return -1;
+}
+
 export const DEFAULT_SCENE_FILTERS: SceneFilters = {
   query: "",
   classFilter: "all",
@@ -52,7 +85,7 @@ export const DEFAULT_SCENE_FILTERS: SceneFilters = {
   launchYearMin: null,
   launchYearMax: null,
   debrisGroupIds: new Set<string>(),
-  renderLimit: 16000
+  renderLimit: RENDER_LIMIT
 };
 
 function emptySlot(length: number): Slot {
@@ -104,8 +137,9 @@ export class SceneStore {
   private counts: SceneCounts = { indexedCount: 0, visibleCount: 0 };
 
   private recordMeta: RecordMeta[] = [];
-  /** Precomputed lowercase `name norad objectId` per record index. */
-  private searchKeys: string[] = [];
+  /** Precomputed lowercase search fields per record index. */
+  private nameKeys: string[] = [];
+  private objectIdKeys: string[] = [];
   private idToRecordIndex = new Map<string, number>();
   /** Lazily materialised plain objects; one per record, mutated in place. */
   private views: PropagatedObject[] = [];
@@ -220,7 +254,8 @@ export class SceneStore {
       this.recordMeta = recordMeta;
       for (let i = 0; i < recordMeta.length; i += 1) {
         const meta = recordMeta[i];
-        this.searchKeys[i] = `${meta.name} ${meta.noradId} ${meta.objectId ?? ""}`.toLowerCase();
+        this.nameKeys[i] = meta.name.toLowerCase();
+        this.objectIdKeys[i] = (meta.objectId ?? "").toLowerCase();
         const view = this.views[i];
         view.name = meta.name;
         view.objectId = meta.objectId;
@@ -235,7 +270,8 @@ export class SceneStore {
     }
 
     this.recordMeta = recordMeta;
-    this.searchKeys = new Array(recordMeta.length);
+    this.nameKeys = new Array(recordMeta.length);
+    this.objectIdKeys = new Array(recordMeta.length);
     this.idToRecordIndex = new Map();
     this.views = new Array(recordMeta.length);
     this.length = recordMeta.length;
@@ -254,8 +290,8 @@ export class SceneStore {
     let carried = 0;
     for (let i = 0; i < recordMeta.length; i += 1) {
       const meta = recordMeta[i];
-      this.searchKeys[i] =
-        `${meta.name} ${meta.noradId} ${meta.objectId ?? ""}`.toLowerCase();
+      this.nameKeys[i] = meta.name.toLowerCase();
+      this.objectIdKeys[i] = (meta.objectId ?? "").toLowerCase();
       this.idToRecordIndex.set(meta.id, i);
       this.views[i] = createView(meta);
 
@@ -374,7 +410,8 @@ export class SceneStore {
     const slotB = this.slots[this.bIndex];
     const hasData = this.hasData;
     const meta = this.recordMeta;
-    const keys = this.searchKeys;
+    const nameKeys = this.nameKeys;
+    const objectIdKeys = this.objectIdKeys;
     const geo = this.geo;
     let count = 0;
 
@@ -402,7 +439,15 @@ export class SceneStore {
       }
 
       let visible = hasData && (slotB.flags[i] & PROPAGATION_VALID) !== 0;
-      if (visible && needle && !keys[i].includes(needle)) visible = false;
+      if (
+        visible &&
+        needle &&
+        !nameKeys[i].includes(needle) &&
+        !meta[i].noradId.includes(needle) &&
+        !objectIdKeys[i].includes(needle)
+      ) {
+        visible = false;
+      }
       if (visible) {
         const altitude = geo[i * 3 + 2];
         if (altitude < altitudeMin || altitude > altitudeMax) visible = false;
@@ -532,17 +577,30 @@ export class SceneStore {
     return this.syncView(index);
   }
 
-  /** Search rows are built only when the query is non-empty (and needs them). */
-  getSearchResults(limit = 40): PropagatedObject[] {
-    const needle = this.filters.query.trim().toLowerCase();
-    if (!needle) return [];
-    const rows: PropagatedObject[] = [];
+  /**
+   * Ranked search rows, built only when the query is non-empty. Matches are
+   * bucketed by rank (exact NORAD/name, name prefix, word start, substring,
+   * identifier substring) so typing "iss" puts ISS (ZARYA) first instead of
+   * whichever record happens to sit earliest in the catalog. Record order
+   * breaks ties, keeping results stable between propagation ticks.
+   */
+  getSearchResults(limit = 40, query = this.filters.query): PropagatedObject[] {
+    const needle = query.trim().toLowerCase();
+    if (!needle || limit <= 0) return [];
+    const buckets: number[][] = Array.from({ length: SEARCH_RANK_COUNT }, () => []);
     const flags = this.slots[this.bIndex].flags;
+    const meta = this.recordMeta;
     for (let i = 0; i < this.length; i += 1) {
       if ((flags[i] & PROPAGATION_VALID) === 0) continue;
-      if (!this.searchKeys[i].includes(needle)) continue;
-      rows.push(this.syncView(i));
-      if (rows.length >= limit) break;
+      const rank = searchRank(needle, meta[i].noradId, this.nameKeys[i], this.objectIdKeys[i]);
+      if (rank >= 0) buckets[rank].push(i);
+    }
+    const rows: PropagatedObject[] = [];
+    for (const bucket of buckets) {
+      for (const index of bucket) {
+        rows.push(this.syncView(index));
+        if (rows.length >= limit) return rows;
+      }
     }
     return rows;
   }

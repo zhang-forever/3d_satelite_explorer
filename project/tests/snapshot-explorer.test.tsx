@@ -15,7 +15,11 @@ vi.mock("@/lib/dataAccess", async (importOriginal) => {
   };
 });
 vi.mock("@/components/GlobeScene", () => ({ default: () => <div data-testid="globe-stub" /> }));
-vi.mock("@/lib/passes", () => ({ predictPasses: () => [], azimuthToCompass: () => "N" }));
+vi.mock("@/lib/passes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/passes")>()),
+  predictPasses: () => [],
+  azimuthToCompass: () => "N"
+}));
 vi.mock("@/lib/orbit", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/orbit")>(), sampleOrbitTrack: () => []
 }));

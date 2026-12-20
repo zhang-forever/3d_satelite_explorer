@@ -1,0 +1,392 @@
+/* Round 3 additions: pass planner, watchlist alerts, sky view, radio Doppler
+   and the red night-vision mode. Imported last so its overrides win. */
+
+/* ---- Observer place preset ---- */
+.place-row {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.place-row small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.place-row select {
+  width: 100%;
+}
+
+/* ---- Pass planner extras ---- */
+.passes-toolbar {
+  flex-wrap: wrap;
+}
+
+/* The checkbox row gets its own line; CSV and ICS share the next one. */
+.passes-toolbar .visible-only-row {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.passes-toolbar .visible-only-row > span {
+  white-space: nowrap;
+}
+
+.passes-toolbar .mini-button {
+  flex: 1 1 auto;
+}
+
+.pass-row-actions {
+  display: flex;
+  margin-top: 6px;
+}
+
+.pass-doppler {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--amber);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint-text {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* ---- Selected panel: radio Doppler ---- */
+.radio-row {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.8fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.radio-row > span {
+  color: var(--muted);
+}
+
+.radio-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.radio-row small {
+  color: var(--muted);
+}
+
+.radio-doppler {
+  margin-top: 8px;
+}
+
+/* ---- Sky now panel ---- */
+.sky-now-body {
+  display: grid;
+  gap: 10px;
+}
+
+.sky-now-body .filter-summary {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.sky-now-body .window-row {
+  margin: 0;
+}
+
+.sky-state {
+  color: var(--amber);
+}
+
+.sky-dome {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.sky-dome-dot {
+  fill: #64748b;
+}
+
+.sky-dome-dot.sunlit {
+  fill: #60a5fa;
+}
+
+.sky-dome-dot.visible {
+  fill: #fbbf24;
+}
+
+.sky-dome-dot.eclipsed {
+  fill: #475569;
+}
+
+.sky-dome-dot.selected {
+  stroke: #ffffff;
+  stroke-width: 1.4;
+}
+
+.sky-dome-dot.interactive {
+  cursor: pointer;
+}
+
+.sky-list {
+  display: grid;
+  gap: 5px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sky-row {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.sky-row.active {
+  border-color: rgba(103, 232, 249, 0.45);
+  background: rgba(8, 145, 178, 0.14);
+}
+
+.sky-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sky-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #f1f5f9;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sky-row-meta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sky-row .status-pill {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* ---- Sky stage overlay ---- */
+.stage.sky-mode .legend,
+.stage.sky-mode .stage-hint,
+.stage.sky-mode .stage-loading,
+.stage.sky-mode .stage-empty {
+  display: none;
+}
+
+.sky-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 78px 18px calc(var(--timeline-height, 96px) + 26px);
+  overflow: auto;
+  background: radial-gradient(circle at 50% 42%, #0b1530 0%, #050a17 55%, #02040a 100%);
+}
+
+.sky-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(8, 13, 27, 0.76);
+  font-size: 12px;
+}
+
+.sky-stage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #f8fafc;
+  font-size: 13px;
+}
+
+.sky-stage-meta {
+  color: var(--muted);
+}
+
+.sky-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sky-stage-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  gap: 16px;
+  align-items: start;
+  min-height: 0;
+}
+
+.sky-dome-large {
+  width: min(74vh, 100%);
+  max-width: 680px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.sky-stage-list {
+  display: grid;
+  gap: 8px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.sky-stage-list .sky-list {
+  max-height: none;
+}
+
+@media (max-width: 900px) {
+  .sky-stage-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sky-dome-large {
+    width: min(70vh, 92vw);
+  }
+}
+
+/* ---- Watchlist alerts ---- */
+.watchlist-alerts {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.watchlist-alerts .window-row {
+  margin: 0;
+}
+
+.watchlist-alerts .pass-row-head {
+  margin-bottom: 2px;
+}
+
+.watchlist-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.watchlist-section-head .elements-title {
+  margin: 0;
+}
+
+/* ---- Pass alert banner ---- */
+.pass-alert {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(620px, calc(100% - 36px));
+  padding: 10px 12px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 9px;
+  background: rgba(23, 16, 4, 0.94);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px);
+  transform: translateX(-50%);
+}
+
+.pass-alert-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 12px var(--amber);
+}
+
+.pass-alert-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pass-alert-text strong {
+  color: #fde68a;
+  font-size: 12.5px;
+}
+
+.pass-alert-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* ---- Red night-vision mode ---- */
+body[data-night="true"] {
+  background: #050000;
+}
+
+body[data-night="true"] .app-shell {
+  --bg: #050000;
+  --panel: rgba(26, 2, 2, 0.86);
+  --panel-strong: rgba(36, 4, 4, 0.97);
+  --line: rgba(255, 96, 64, 0.24);
+  --text: #ffb8a6;
+  --muted: #c07a68;
+  --cyan: #ff7a5c;
+  --amber: #ff6b4a;
+  --rose: #ff4d3d;
+  --green: #ff9a7a;
+  background: #050000;
+}
+
+/* Tint the whole viewport red while keeping luminance (and legibility) from
+   the underlying colours; pointer-events stay with the app controls. */
+body[data-night="true"] .app-shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(255, 42, 16, 0.5);
+  mix-blend-mode: color;
+  pointer-events: none;
+}

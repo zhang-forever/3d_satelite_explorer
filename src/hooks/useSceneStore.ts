@@ -48,7 +48,7 @@ export function useSearchResults(store: SceneStore, query: string) {
   // Re-renders on every store version, so the rows below are always fresh;
   // when the query is empty the subscription is dropped entirely.
   useStoreVersion(store, enabled);
-  return enabled ? store.getSearchResults(40) : EMPTY_OBJECTS;
+  return enabled ? store.getSearchResults(40, query) : EMPTY_OBJECTS;
 }
 
 /** Watchlist telemetry subscribes only while its drawer is open. */

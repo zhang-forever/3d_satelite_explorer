@@ -219,7 +219,7 @@ const PICK_VERTEX = /* glsl */ `
     }
     vec4 view = modelViewMatrix * vec4(center, 1.0);
     // The drawn dot, with a floor so a distant 1.5 px point stays hittable.
-    gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 3.0, 64.0);
+    gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 3.0, 16.0);
     gl_Position = projectionMatrix * view;
     vPickColor = aPickId;
     vDepth = -view.z;

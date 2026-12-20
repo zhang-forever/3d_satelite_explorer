@@ -15,8 +15,11 @@ import type { ObserverLocationState, RendezvousScanState } from "@/hooks/useOrbi
 import type { AnalysisTab, CatalogSummary } from "@/lib/explorer-types";
 import type { Copy, Locale } from "@/lib/i18n";
 import { customImportLabels } from "@/lib/i18n";
-import type { KeplerianSummary, PropagatedObject, RendezvousScanHit } from "@/lib/orbit";
-import type { PassWindow } from "@/lib/passes";
+import type { IlluminationTransition, KeplerianSummary, PropagatedObject, RendezvousScanHit } from "@/lib/orbit";
+import type { ObserverLookAngles, PassWindow } from "@/lib/passes";
+import type { ObserverObjectLook } from "@/lib/observer";
+import type { SceneStore } from "@/lib/sceneStore";
+import { formatNumber } from "@/lib/explorer-utils";
 
 import { CustomImportPanel } from "./CustomImportPanel";
 import { AnalysisPanel, SelectedPanel, type PrimaryCandidate } from "./ExplorerAnalysis";
@@ -108,35 +111,46 @@ export function CatalogDrawer({
 type FilterDrawerProps = {
   t: Copy;
   filters: ExplorerFilters;
+  visibleCount?: number;
+  indexedCount?: number;
 };
 
-export function FilterDrawer({ t, filters }: FilterDrawerProps) {
+export function FilterDrawer({ t, filters, visibleCount, indexedCount }: FilterDrawerProps) {
   return (
-    <FilterPanel
-      t={t}
-      classFilter={filters.classFilter}
-      onClassFilterChange={filters.setClassFilter}
-      showDebris={filters.showDebris}
-      onShowDebrisChange={filters.setShowDebris}
-      altitudeMin={filters.altitudeMin}
-      altitudeMax={filters.altitudeMax}
-      onAltitudeMinChange={filters.updateAltitudeMin}
-      onAltitudeMaxChange={filters.updateAltitudeMax}
-      regimes={filters.regimes}
-      onToggleRegime={filters.toggleRegime}
-      ssoOnly={filters.ssoOnly}
-      onSsoOnlyChange={filters.setSsoOnly}
-      inclinationMin={filters.inclinationMin}
-      inclinationMax={filters.inclinationMax}
-      onInclinationMinChange={filters.updateInclinationMin}
-      onInclinationMaxChange={filters.updateInclinationMax}
-      launchYearMin={filters.launchYearMin}
-      launchYearMax={filters.launchYearMax}
-      onLaunchYearMinChange={filters.updateLaunchYearMin}
-      onLaunchYearMaxChange={filters.updateLaunchYearMax}
-      availableLaunchYears={filters.availableLaunchYears}
-      onResetFilters={filters.resetFilters}
-    />
+    <>
+      {visibleCount !== undefined && indexedCount !== undefined ? (
+        <p className="filter-summary" role="status">
+          <span>{t.showingCount}</span>
+          <strong>{formatNumber(visibleCount)}</strong>
+          <span>/ {formatNumber(indexedCount)} {t.objects}</span>
+        </p>
+      ) : null}
+      <FilterPanel
+        t={t}
+        classFilter={filters.classFilter}
+        onClassFilterChange={filters.setClassFilter}
+        showDebris={filters.showDebris}
+        onShowDebrisChange={filters.setShowDebris}
+        altitudeMin={filters.altitudeMin}
+        altitudeMax={filters.altitudeMax}
+        onAltitudeMinChange={filters.updateAltitudeMin}
+        onAltitudeMaxChange={filters.updateAltitudeMax}
+        regimes={filters.regimes}
+        onToggleRegime={filters.toggleRegime}
+        ssoOnly={filters.ssoOnly}
+        onSsoOnlyChange={filters.setSsoOnly}
+        inclinationMin={filters.inclinationMin}
+        inclinationMax={filters.inclinationMax}
+        onInclinationMinChange={filters.updateInclinationMin}
+        onInclinationMaxChange={filters.updateInclinationMax}
+        launchYearMin={filters.launchYearMin}
+        launchYearMax={filters.launchYearMax}
+        onLaunchYearMinChange={filters.updateLaunchYearMin}
+        onLaunchYearMaxChange={filters.updateLaunchYearMax}
+        availableLaunchYears={filters.availableLaunchYears}
+        onResetFilters={filters.resetFilters}
+      />
+    </>
   );
 }
 
@@ -154,6 +168,14 @@ type AnalysisDrawerProps = {
   selectedId: string | null;
   onSelect: (id: string) => void;
   passes: PassWindow[];
+  observerSunElevationDeg?: number | null;
+  locale: Locale;
+  store: SceneStore;
+  sceneTime: Date;
+  passWindowHours: number;
+  onPassWindowHoursChange: (hours: number) => void;
+  onJumpToPass?: (pass: PassWindow) => void;
+  frequencyMhz: string;
 };
 
 export function AnalysisDrawer({
@@ -169,7 +191,15 @@ export function AnalysisDrawer({
   selectedRecord,
   selectedId,
   onSelect,
-  passes
+  passes,
+  observerSunElevationDeg = null,
+  locale,
+  store,
+  sceneTime,
+  passWindowHours,
+  onPassWindowHoursChange,
+  onJumpToPass,
+  frequencyMhz
 }: AnalysisDrawerProps) {
   return (
     <AnalysisPanel
@@ -190,6 +220,8 @@ export function AnalysisDrawer({
       onRendezvousWindowHoursChange={scan.setRendezvousWindowHours}
       rendezvousMaxMissKm={scan.rendezvousMaxMissKm}
       onRendezvousMaxMissKmChange={scan.setRendezvousMaxMissKm}
+      rendezvousTypeFilter={scan.rendezvousTypeFilter}
+      onRendezvousTypeFilterChange={scan.setRendezvousTypeFilter}
       rendezvousHits={scan.rendezvousHits}
       rendezvousScanning={scan.rendezvousScanning}
       scanError={scan.scanError}
@@ -208,6 +240,14 @@ export function AnalysisDrawer({
       locationError={observer.locationError}
       onRequestLocation={observer.requestLocation}
       passes={passes}
+      observerSunElevationDeg={observerSunElevationDeg}
+      locale={locale}
+      store={store}
+      sceneTime={sceneTime}
+      passWindowHours={passWindowHours}
+      onPassWindowHoursChange={onPassWindowHoursChange}
+      onJumpToPass={onJumpToPass}
+      frequencyMhz={frequencyMhz}
     />
   );
 }
@@ -224,6 +264,12 @@ type ExplorerInspectorProps = {
   onToggleWatchlist: (id: string) => void;
   onExportOmm: () => void;
   onFocusSelected: (id: string) => void;
+  nextIllumination?: IlluminationTransition | null;
+  lookAngles?: ObserverLookAngles | null;
+  observerLook?: ObserverObjectLook | null;
+  frequencyMhz: string;
+  onFrequencyChange: (value: string) => void;
+  onFindLaunch?: (designator: string) => void;
 };
 
 export function ExplorerInspector({
@@ -237,7 +283,13 @@ export function ExplorerInspector({
   propagatedCount,
   onToggleWatchlist,
   onExportOmm,
-  onFocusSelected
+  onFocusSelected,
+  nextIllumination = null,
+  lookAngles = null,
+  observerLook = null,
+  frequencyMhz,
+  onFrequencyChange,
+  onFindLaunch
 }: ExplorerInspectorProps) {
   return (
     <aside className={collapsed ? "inspector side-collapsed" : "inspector"}>
@@ -265,6 +317,12 @@ export function ExplorerInspector({
           onToggleWatchlist={onToggleWatchlist}
           onExportOmm={onExportOmm}
           onFocusSelected={onFocusSelected}
+          nextIllumination={nextIllumination}
+          lookAngles={lookAngles}
+          observerLook={observerLook}
+          frequencyMhz={frequencyMhz}
+          onFrequencyChange={onFrequencyChange}
+          onFindLaunch={onFindLaunch}
         />
       ) : null}
     </aside>

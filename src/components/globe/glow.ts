@@ -71,6 +71,96 @@ export function colorFor(obj: PropagatedObject, colorMode: ColorMode = "group"):
   }
 }
 
+/**
+ * Three.js instance/vertex colours live in the linear working space, so a
+ * plain hex lookup has to run the same sRGB -> linear transfer `Color.set`
+ * does; skipping it would brighten and shift every catalog hue.
+ */
+function srgbChannelToLinear(channel: number): number {
+  return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+}
+
+/** Cached linear 0..1 RGB channels per hex string; avoids per-object parsing. */
+const rgbByHex = new Map<string, readonly [number, number, number]>();
+/** Cached raw 0..255 sRGB channels, for shadow blending before conversion. */
+const srgbByHex = new Map<string, readonly [number, number, number]>();
+
+function srgbBytes(hex: string): readonly [number, number, number] {
+  const cached = srgbByHex.get(hex);
+  if (cached) return cached;
+  const value = /^#([0-9a-f]{6})$/i.exec(hex);
+  const rgb: [number, number, number] = value
+    ? [
+        parseInt(value[1].slice(0, 2), 16),
+        parseInt(value[1].slice(2, 4), 16),
+        parseInt(value[1].slice(4, 6), 16)
+      ]
+    : [255, 255, 255];
+  srgbByHex.set(hex, rgb);
+  return rgb;
+}
+
+function hexRgb(hex: string): readonly [number, number, number] {
+  const cached = rgbByHex.get(hex);
+  if (cached) return cached;
+  const [r, g, b] = srgbBytes(hex);
+  const rgb: [number, number, number] = [
+    srgbChannelToLinear(r / 255),
+    srgbChannelToLinear(g / 255),
+    srgbChannelToLinear(b / 255)
+  ];
+  rgbByHex.set(hex, rgb);
+  return rgb;
+}
+
+const SUNLIT_SRGB = srgbBytes(SHADOW_MODE_COLORS.sunlit);
+const ECLIPSED_SRGB = srgbBytes(SHADOW_MODE_COLORS.eclipsed);
+
+/**
+ * Hot-path twin of `colorFor`: writes 0..1 RGB channels into `out` without
+ * allocating a hex string or parsing one back. `placeObjects` runs this for
+ * tens of thousands of objects on every propagation reply, so the string
+ * round-trip `colorFor` performs for the legend/DOM is pure overhead there.
+ */
+export function colorRgbFor(
+  obj: PropagatedObject,
+  colorMode: ColorMode,
+  out: { r: number; g: number; b: number }
+) {
+  let rgb: readonly [number, number, number];
+  if (colorMode === "shadow") {
+    // Match `colorFor` exactly: blend 8-bit sRGB channels, then linearize.
+    const t = lightLevel(obj);
+    const blend = (index: number) =>
+      srgbChannelToLinear(
+        Math.round(ECLIPSED_SRGB[index] + (SUNLIT_SRGB[index] - ECLIPSED_SRGB[index]) * t) / 255
+      );
+    out.r = blend(0);
+    out.g = blend(1);
+    out.b = blend(2);
+    return out;
+  }
+  if (colorMode === "class") {
+    rgb = hexRgb(OBJECT_CLASS_COLORS[obj.objectType]);
+  } else if (colorMode === "altitude") {
+    const km = obj.altitudeKm;
+    rgb =
+      km <= 2000
+        ? hexRgb(ALTITUDE_REGIME_COLORS.LEO)
+        : km >= 33000 && km <= 39000
+          ? hexRgb(ALTITUDE_REGIME_COLORS.GEO)
+          : km > 39000
+            ? hexRgb(ALTITUDE_REGIME_COLORS.HEO)
+            : hexRgb(ALTITUDE_REGIME_COLORS.MEO);
+  } else {
+    rgb = hexRgb(GROUP_COLOR[obj.groupId] ?? OBJECT_CLASS_COLORS[obj.objectType]);
+  }
+  out.r = rgb[0];
+  out.g = rgb[1];
+  out.b = rgb[2];
+  return out;
+}
+
 /** `light` when present, otherwise the binary shadow flag (fixtures). */
 export function lightLevel(obj: Pick<PropagatedObject, "light" | "inShadow">): number {
   if (typeof obj.light === "number" && Number.isFinite(obj.light)) {
@@ -154,7 +244,9 @@ const GLOW_VERTEX = /* glsl */ `
         + (s3 - s2) * uSpan * aVelB;
     }
     vec4 view = modelViewMatrix * vec4(center, 1.0);
-    gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 1.5, 64.0);
+    // Capped at 16 px: a point a few kilometres from the camera would otherwise
+    // become a disc large enough to hide the planet.
+    gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 1.5, 16.0);
     gl_Position = projectionMatrix * view;
   }
 `;
@@ -235,7 +327,7 @@ export function createGlowLayer(
     fragmentShader: GLOW_FRAGMENT,
     uniforms: {
       uScale: { value: 400 },
-      uSize: { value: 0.022 },
+      uSize: { value: 0.018 },
       uFade: { value: 1 },
       uS: motion.uS,
       uSpan: motion.uSpan,

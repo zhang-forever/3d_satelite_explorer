@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo } from "react";
+import { Fragment, memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import clsx from "clsx";
 import {
@@ -14,15 +14,19 @@ import {
 } from "lucide-react";
 
 import { AVAILABLE_CATALOGS, IS_SNAPSHOT_MODE, snapshotIsStale } from "@/lib/dataAccess";
-import type { PropagatedObject, OrbitRegime } from "@/lib/orbit";
-import { ALL_ORBIT_REGIMES } from "@/lib/explorer-types";
+import { OBJECT_CLASS_COLORS, type PropagatedObject, type OrbitRegime } from "@/lib/orbit";
+import { ALL_ORBIT_REGIMES, type PassAlertRule } from "@/lib/explorer-types";
+import type { PassPlanItem } from "@/lib/passPlan";
+import { azimuthToCompass } from "@/lib/passes";
 import { formatDateTimeShort, formatNumber, localizeCatalogError } from "@/lib/explorer-utils";
 import type { Copy, Locale } from "@/lib/i18n";
+import { summarizeCatalog } from "@/lib/insights";
 import type {
   CatalogSummary,
   ClassFilter,
   CollapsiblePanelId,
-  LoadedGroup
+  LoadedGroup,
+  RecordMeta
 } from "@/lib/explorer-types";
 
 import { PanelSection } from "./ExplorerChrome";
@@ -84,7 +88,7 @@ export const CatalogPanel = memo(function CatalogPanel({
             className="load-progress-bar"
             style={{ width: `${(loadedGroupCount / catalogs.length) * 100}%` }}
           />
-          <small>{t.loading}</small>
+          <small>{t.loading} {loadedGroupCount}/{catalogs.length}</small>
         </div>
       ) : null}
       {!collapsed ? (
@@ -220,6 +224,9 @@ const REGIME_LABEL_KEYS: Record<OrbitRegime, keyof Copy> = {
   HEO: "regimeHeo"
 };
 
+const CLASS_KEYS = ["payload", "debris", "rocket", "unknown"] as const;
+const REGIME_KEYS = ["LEO", "MEO", "GEO", "HEO"] as const;
+
 function launchYearOptions(range: { min: number; max: number } | null | undefined) {
   if (!range) return [];
   const years: number[] = [];
@@ -293,7 +300,7 @@ export function FilterPanel({
             <span>{t.showDebris}</span>
           </label>
           <div className="dual-range">
-            <span>{t.altitude}</span>
+            <span>{t.altitude} (km)</span>
             <label>
               <small>{t.minLabel}</small>
               <input
@@ -344,7 +351,7 @@ export function FilterPanel({
           </label>
 
           <div className="dual-range">
-            <span>{t.inclinationRange}</span>
+            <span>{t.inclinationRange} (°)</span>
             <label>
               <small>{t.minLabel}</small>
               <input
@@ -418,6 +425,8 @@ type StatusPanelProps = {
   loadedGroups: Record<string, LoadedGroup>;
   loadErrors: Record<string, string>;
   dataNowMs: number;
+  /** Indexed record metadata for the catalog overview (optional in fixtures). */
+  records?: readonly RecordMeta[];
 };
 
 export function StatusPanel({
@@ -427,11 +436,19 @@ export function StatusPanel({
   onToggle,
   loadedGroups,
   loadErrors,
-  dataNowMs
+  dataNowMs,
+  records
 }: StatusPanelProps) {
   // A virtual group (the local custom catalog) has no published snapshot, so
   // it must not be aged or flagged stale here.
   const groups = Object.values(loadedGroups).filter((group) => !group.catalog.virtual);
+  const insights = useMemo(
+    () => (records && records.length > 0 ? summarizeCatalog(records) : null),
+    [records]
+  );
+  const maxBand = insights
+    ? Math.max(1, ...insights.altitudeBands.map((band) => band.count))
+    : 1;
   return (
     <PanelSection
       panelId="status"
@@ -449,6 +466,79 @@ export function StatusPanel({
     >
       {!collapsed ? (
         <>
+          {insights ? (
+            <section className="insights" aria-label={t.catalogInsights}>
+              <h3 className="insights-title">
+                <span>{t.catalogInsights}</span>
+                <small>
+                  {formatNumber(insights.total)} {t.objects}
+                </small>
+              </h3>
+              <div className="insight-chips">
+                {CLASS_KEYS.map((type) => (
+                  <span key={type} className="insight-chip">
+                    <span
+                      className="legend-dot"
+                      style={{ backgroundColor: OBJECT_CLASS_COLORS[type] }}
+                      aria-hidden
+                    />
+                    {t[type]}
+                    <strong>{formatNumber(insights.byClass[type])}</strong>
+                  </span>
+                ))}
+              </div>
+              <div className="insight-chips">
+                {REGIME_KEYS.map((regime) => (
+                  <span key={regime} className="insight-chip">
+                    {t[REGIME_LABEL_KEYS[regime]]}
+                    <strong>{formatNumber(insights.byRegime[regime])}</strong>
+                  </span>
+                ))}
+              </div>
+              <div className="insight-subtitle">{t.altitudeDistribution}</div>
+              <div className="altitude-bars">
+                {insights.altitudeBands.map((band) => (
+                  <div
+                    key={band.id}
+                    className="altitude-bar-row"
+                    title={`${band.label}: ${formatNumber(band.count)}`}
+                  >
+                    <span className="altitude-bar-label">{band.label}</span>
+                    <span className="altitude-bar-track">
+                      <span
+                        className="altitude-bar-fill"
+                        style={{
+                          width: `${band.count > 0 ? Math.max(2, Math.round((band.count / maxBand) * 100)) : 0}%`
+                        }}
+                      />
+                    </span>
+                    <strong>{formatNumber(band.count)}</strong>
+                  </div>
+                ))}
+              </div>
+              {insights.topGroups.length ? (
+                <>
+                  <div className="insight-subtitle">{t.topGroups}</div>
+                  <ul className="insight-groups">
+                    {insights.topGroups.map((row) => {
+                      const catalog = AVAILABLE_CATALOGS.find((item) => item.id === row.groupId);
+                      return (
+                        <li key={row.groupId}>
+                          <span
+                            className="legend-dot"
+                            style={{ backgroundColor: catalog?.color ?? "#94a3b8" }}
+                            aria-hidden
+                          />
+                          <span>{catalog?.label[locale] ?? row.groupId}</span>
+                          <strong>{formatNumber(row.count)}</strong>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : null}
+            </section>
+          ) : null}
           {groups.length ? (
             groups.map((group) => (
               <Fragment key={group.catalog.id}>
@@ -520,6 +610,16 @@ type WatchlistPanelProps = {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onToggleWatchlist: (id: string) => void;
+  /** Upcoming visible passes for the watched objects (next 24 h, wall clock). */
+  upcomingPasses?: PassPlanItem[];
+  upcomingLoading?: boolean;
+  upcomingError?: string | null;
+  alertRule?: PassAlertRule;
+  notificationPermission?: NotificationPermission | "unsupported";
+  onToggleAlerts?: () => void;
+  onLeadMinutesChange?: (minutes: number) => void;
+  onJumpToPass?: (item: PassPlanItem) => void;
+  onExportPassesIcs?: () => void;
 };
 
 export function WatchlistPanel({
@@ -530,7 +630,16 @@ export function WatchlistPanel({
   watchlistObjects,
   selectedId,
   onSelect,
-  onToggleWatchlist
+  onToggleWatchlist,
+  upcomingPasses = [],
+  upcomingLoading = false,
+  upcomingError = null,
+  alertRule,
+  notificationPermission = "unsupported",
+  onToggleAlerts,
+  onLeadMinutesChange,
+  onJumpToPass,
+  onExportPassesIcs
 }: WatchlistPanelProps) {
   return (
     <PanelSection
@@ -549,52 +658,149 @@ export function WatchlistPanel({
       }
     >
       {!collapsed ? (
-        watchlist.length === 0 ? (
-          <p className="empty-state">{t.watchlistEmpty}</p>
-        ) : (
-          <div className="candidate-list">
-            {watchlistObjects.map((obj, idx) => {
-              const id = watchlist[idx];
-              if (!obj) {
+        <>
+          {watchlist.length === 0 ? (
+            <p className="empty-state">{t.watchlistEmpty}</p>
+          ) : (
+            <div className="candidate-list">
+              {watchlistObjects.map((obj, idx) => {
+                const id = watchlist[idx];
+                if (!obj) {
+                  return (
+                    <div key={id} className="candidate-item disabled">
+                      <span>{id}</span>
+                      <button
+                        type="button"
+                        className="icon-button compact"
+                        onClick={() => onToggleWatchlist(id)}
+                        title={t.removeFromWatchlist}
+                      >
+                        <StarOff size={14} />
+                      </button>
+                    </div>
+                  );
+                }
                 return (
-                  <div key={id} className="candidate-item disabled">
-                    <span>{id}</span>
+                  <div key={id} className={clsx("candidate-item", selectedId === id && "active")}>
+                    <button
+                      type="button"
+                      className="candidate-summary"
+                      onClick={() => onSelect(id)}
+                    >
+                      <span>{obj.name}</span>
+                      <small>
+                        {formatNumber(obj.altitudeKm, 0)} km · {obj.speedKmS.toFixed(2)} km/s
+                      </small>
+                    </button>
                     <button
                       type="button"
                       className="icon-button compact"
                       onClick={() => onToggleWatchlist(id)}
                       title={t.removeFromWatchlist}
                     >
-                      <StarOff size={14} />
+                      <Star size={14} fill="#fbbf24" stroke="#fbbf24" />
                     </button>
                   </div>
                 );
-              }
-              return (
-                <div key={id} className={clsx("candidate-item", selectedId === id && "active")}>
-                  <button
-                    type="button"
-                    className="candidate-summary"
-                    onClick={() => onSelect(id)}
-                  >
-                    <span>{obj.name}</span>
-                    <small>
-                      {formatNumber(obj.altitudeKm, 0)} km · {obj.speedKmS.toFixed(2)} km/s
-                    </small>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button compact"
-                    onClick={() => onToggleWatchlist(id)}
-                    title={t.removeFromWatchlist}
-                  >
-                    <Star size={14} fill="#fbbf24" stroke="#fbbf24" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )
+              })}
+            </div>
+          )}
+          {onToggleAlerts && alertRule ? (
+            <section className="watchlist-alerts" aria-label={t.passAlerts}>
+              <label className="window-row alert-toggle">
+                <span>{t.passAlerts}</span>
+                <input
+                  type="checkbox"
+                  checked={alertRule.enabled}
+                  onChange={onToggleAlerts}
+                />
+              </label>
+              {alertRule.enabled ? (
+                <>
+                  <label className="window-row">
+                    <span>{t.alertLeadTime}</span>
+                    <select
+                      value={alertRule.leadMinutes}
+                      onChange={(event) => onLeadMinutesChange?.(Number(event.target.value))}
+                    >
+                      {[5, 10, 15, 30].map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes} {t.unitMinute}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="hint-text">
+                    {notificationPermission === "granted"
+                      ? t.passAlertsOn
+                      : notificationPermission === "denied"
+                        ? t.notificationDenied
+                        : notificationPermission === "unsupported"
+                          ? t.notificationsUnsupported
+                          : t.passAlertsHint}
+                  </p>
+                </>
+              ) : (
+                <p className="hint-text">{t.passAlertsHint}</p>
+              )}
+              {watchlist.length > 0 ? (
+                <>
+                  <div className="watchlist-section-head">
+                    <h3 className="elements-title">{t.upcomingPasses}</h3>
+                    <button
+                      className="mini-button"
+                      type="button"
+                      disabled={upcomingPasses.length === 0}
+                      onClick={onExportPassesIcs}
+                    >
+                      {t.exportIcs}
+                    </button>
+                  </div>
+                  {upcomingLoading ? (
+                    <p className="hint-text">{t.computingPasses}</p>
+                  ) : upcomingError ? (
+                    <p className="error-text">
+                      {t.passPlanError}: {upcomingError}
+                    </p>
+                  ) : upcomingPasses.length === 0 ? (
+                    <p className="empty-state">{t.noUpcomingPasses}</p>
+                  ) : (
+                    <ul className="pass-list">
+                      {upcomingPasses.map((item) => (
+                        <li key={`${item.id}-${item.pass.startAt}`} className="pass-row">
+                          <button
+                            type="button"
+                            className="pass-row-head as-button"
+                            onClick={() => onJumpToPass?.(item)}
+                            title={t.jumpToPass}
+                          >
+                            <strong>{item.name}</strong>
+                            <span className="pass-row-head-meta">
+                              <span>
+                                {formatDateTimeShort(
+                                  item.pass.visibleStartAt ?? item.pass.startAt
+                                )}
+                              </span>
+                              <span>{Math.round(item.pass.peakElevationDeg)}°</span>
+                            </span>
+                          </button>
+                          <div className="pass-row-body">
+                            <span>
+                              {t.riseAt} {azimuthToCompass(item.pass.startAzimuthDeg)}
+                            </span>
+                            <span>
+                              {t.setAt} {azimuthToCompass(item.pass.endAzimuthDeg)}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : null}
+            </section>
+          ) : null}
+        </>
       ) : null}
     </PanelSection>
   );

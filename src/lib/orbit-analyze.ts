@@ -14,13 +14,18 @@ import {
   altitudeRangeKm,
   createSatrec,
   isFiniteVector,
+  objectClass,
   parseOmmEpoch,
+  shadowFactor,
+  sunDirectionEci,
   vectorDifference,
   vectorDistance,
   vectorMagnitude
 } from "./orbit-elements";
 import type {
   EciState,
+  IlluminationTransition,
+  ObjectClass,
   OmmRecord,
   RendezvousResult,
   RendezvousScanHit
@@ -333,6 +338,8 @@ export type RendezvousScanOptions = {
   hitMaxDistanceKm?: number;
   maxResults?: number;
   maxEpochAgeDays?: number;
+  /** Only compare secondaries of these classes; omit to scan every object. */
+  secondaryTypes?: ObjectClass[];
 };
 
 export function scanRendezvous(
@@ -348,6 +355,7 @@ export function scanRendezvous(
   const altitudeMarginKm = options.altitudeMarginKm ?? 200;
   const hitMaxDistanceKm = options.hitMaxDistanceKm ?? 50;
   const maxResults = options.maxResults ?? 25;
+  const secondaryTypes = options.secondaryTypes?.length ? new Set(options.secondaryTypes) : null;
 
   let primarySatrec: ReturnType<typeof createSatrec>;
   try {
@@ -385,6 +393,8 @@ export function scanRendezvous(
     const record = secondary.record;
     const norad = String(record.NORAD_CAT_ID);
     if (seenNorad.has(norad)) continue;
+    const objectType = objectClass(record);
+    if (secondaryTypes && !secondaryTypes.has(objectType)) continue;
 
     const epoch = parseOmmEpoch(record.EPOCH);
     if (!epoch) continue;
@@ -456,6 +466,7 @@ export function scanRendezvous(
       noradId: String(record.NORAD_CAT_ID),
       name: record.OBJECT_NAME,
       groupId: secondary.groupId,
+      objectType,
       closestAt: closestAt.toISOString(),
       missDistanceKm: encounter.distanceKm,
       relativeSpeedKmS: encounter.relativeSpeedKmS,
@@ -468,4 +479,74 @@ export function scanRendezvous(
 
   hits.sort((a, b) => a.missDistanceKm - b.missDistanceKm);
   return hits.slice(0, maxResults);
+}
+
+export type IlluminationSearchOptions = {
+  /** How far ahead to look; defaults to 24 hours. */
+  windowHours?: number;
+  /** Coarse search step; defaults to 30 seconds (bisection refines to 1 s). */
+  stepSeconds?: number;
+};
+
+/**
+ * Find the next time the object crosses the 50 % sunlight boundary (the same
+ * threshold as the binary `inShadow` flag and the globe's dimming), scanning
+ * forward from `from` and bisecting the bracketing interval to one second.
+ * Returns null when the object stays lit or dark for the whole window (e.g.
+ * high elliptical orbits with long eclipse seasons) or cannot be propagated.
+ */
+export function nextIlluminationTransition(
+  record: OmmRecord,
+  from: Date,
+  options: IlluminationSearchOptions = {}
+): IlluminationTransition | null {
+  let satrec: ReturnType<typeof createSatrec>;
+  try {
+    satrec = createSatrec(record);
+  } catch {
+    return null;
+  }
+  const startMs = from.getTime();
+  if (!Number.isFinite(startMs)) return null;
+  const windowMs = (options.windowHours ?? 24) * 3_600_000;
+  if (!(windowMs > 0)) return null;
+  const stepMs = Math.max(1, options.stepSeconds ?? 30) * 1000;
+  const endMs = startMs + windowMs;
+
+  const shadowedAt = (ms: number): boolean | null => {
+    const at = new Date(ms);
+    const result = propagate(satrec, at);
+    if (!result || typeof result.position === "boolean" || !isFiniteVector(result.position)) {
+      return null;
+    }
+    return shadowFactor(result.position, sunDirectionEci(at)) < 0.5;
+  };
+
+  let previousMs = startMs;
+  let previous = shadowedAt(previousMs);
+  for (let ms = startMs + stepMs; ; ms += stepMs) {
+    const currentMs = Math.min(ms, endMs);
+    const current = shadowedAt(currentMs);
+    if (previous !== null && current !== null && previous !== current) {
+      let lo = previousMs;
+      let hi = currentMs;
+      let loShadow = previous;
+      for (let i = 0; i < 16 && hi - lo > 500; i += 1) {
+        const mid = (lo + hi) / 2;
+        const midShadow = shadowedAt(mid);
+        if (midShadow === null) break;
+        if (midShadow === loShadow) lo = mid;
+        else hi = mid;
+        loShadow = midShadow;
+      }
+      return {
+        at: new Date(Math.round((lo + hi) / 2)).toISOString(),
+        enteringShadow: current
+      };
+    }
+    if (currentMs >= endMs) break;
+    previousMs = currentMs;
+    previous = current;
+  }
+  return null;
 }

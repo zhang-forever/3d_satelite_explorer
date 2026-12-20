@@ -9,6 +9,7 @@ import {
   SHADOW_MODE_COLORS,
   approxCircularPeriodMinutes,
   colorFor,
+  colorRgbFor,
   createGlowLayer,
   ensureGlowCapacity,
   shadowDim
@@ -378,6 +379,44 @@ describe("globe live selection and resource cleanup", () => {
     view.rerender(<GlobeScene {...props} selectedId="b" />);
     expect(setColorAt.mock.calls.length).toBeLessThanOrEqual(2);
     setColorAt.mockRestore();
+  });
+
+  it("skips the instanced mesh layer at overview zoom and shows it up close", () => {
+    render(
+      <GlobeScene
+        objects={[satellite()]}
+        selectedId={null}
+        track={[]}
+        onSelect={vi.fn()}
+        sceneTime={new Date("2026-10-05T12:00:00Z")}
+      />
+    );
+    let scene = currentScene();
+    const mesh = scene.children.find((child) => child instanceof THREE.InstancedMesh)! as THREE.InstancedMesh;
+    // Opening camera sits at 3.8 Earth radii: only the additive glow layer is drawn.
+    expect(mesh.visible).toBe(false);
+
+    const camera = state.render.mock.calls.at(-1)![1] as THREE.PerspectiveCamera;
+    camera.position.set(0, 0, 2.5);
+    scene = currentScene();
+    expect(mesh.visible).toBe(true);
+  });
+
+  it("computes the fast RGB path identically to colorFor for discrete modes", () => {
+    const object = satellite({ altitudeKm: 20_000, objectType: "debris", groupId: "stations" });
+    const out = { r: 0, g: 0, b: 0 };
+    for (const mode of ["group", "class", "altitude"] as const) {
+      const expected = new THREE.Color(colorFor(object, mode));
+      colorRgbFor(object, mode, out);
+      expect(out.r).toBeCloseTo(expected.r, 6);
+      expect(out.g).toBeCloseTo(expected.g, 6);
+      expect(out.b).toBeCloseTo(expected.b, 6);
+    }
+    const shadow = new THREE.Color(colorFor({ ...object, inShadow: false }, "shadow"));
+    colorRgbFor({ ...object, inShadow: false }, "shadow", out);
+    expect(out.r).toBeCloseTo(shadow.r, 6);
+    expect(out.g).toBeCloseTo(shadow.g, 6);
+    expect(out.b).toBeCloseTo(shadow.b, 6);
   });
 
   it("paints orbit track vertices amber when sunlit and blue in eclipse", () => {

@@ -41,6 +41,8 @@ export type RecordMeta = {
   inclinationDeg: number;
   isSso: boolean;
   launchYear: number | null;
+  /** Midpoint of the perigee/apogee band, km; feeds the catalog histogram. */
+  meanAltitudeKm?: number | null;
 };
 
 /** A catalog record row tagged with where it was loaded from. */
@@ -132,7 +134,7 @@ export type CollapsiblePanelId =
   | "status"
   | "watchlist";
 
-export type AnalysisTab = "rendezvous" | "passes";
+export type AnalysisTab = "rendezvous" | "passes" | "sky";
 
 /** One page of the left rail. Exactly one drawer is open at a time. */
 export type DrawerId =
@@ -148,7 +150,7 @@ export type DrawerId =
 // Constants shared by the explorer UI and its hooks.
 // ---------------------------------------------------------------------------
 
-export const RENDER_LIMIT = 16000;
+export const RENDER_LIMIT = 30000;
 /** Negative entries play in reverse. Keep `DEFAULT_SPEED_INDEX` on `1`. */
 export const SPEEDS = [-600, -60, -10, -1, 0, 1, 10, 60, 600];
 export const DEFAULT_SPEED_INDEX = 5;
@@ -182,6 +184,18 @@ export const INC_MIN_KEY = "orbital-field:inclination-min";
 export const INC_MAX_KEY = "orbital-field:inclination-max";
 export const YEAR_MIN_KEY = "orbital-field:launch-year-min";
 export const YEAR_MAX_KEY = "orbital-field:launch-year-max";
+export const OBSERVER_LAT_KEY = "orbital-field:observer-lat";
+export const OBSERVER_LON_KEY = "orbital-field:observer-lon";
+export const MIN_ELEVATION_KEY = "orbital-field:min-elevation";
+export const PASS_WINDOW_KEY = "orbital-field:pass-window";
+export const RADIO_FREQ_KEY = "orbital-field:radio-freq";
+export const PASS_ALERTS_KEY = "orbital-field:pass-alerts";
+export const NIGHT_MODE_KEY = "orbital-field:night-mode";
+
+/** Watchlist pass-reminder rule; stored as one object under PASS_ALERTS_KEY. */
+export type PassAlertRule = { enabled: boolean; leadMinutes: number };
+/** Stable reference required as the `usePersistentState` default. */
+export const DEFAULT_PASS_ALERT_RULE: PassAlertRule = { enabled: false, leadMinutes: 10 };
 
 // Derived-work cadence. The scene clock ticks at 1 Hz, but neither the full
 // 48 h pass list nor a freshly sampled orbit needs recomputing that often —

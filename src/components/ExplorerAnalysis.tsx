@@ -1,39 +1,53 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
   ChevronDown,
   ChevronUp,
-  Crosshair,
-  Download,
+  Eye,
   Loader2,
   Radar,
-  Satellite,
   Search,
-  Star,
-  StarOff,
   Telescope
 } from "lucide-react";
 
-import {
-  dataAgeHours,
-  parseOmmEpoch,
-  type KeplerianSummary,
-  type OmmRecord,
-  type OrbitRegime,
-  type PropagatedObject,
-  type RendezvousScanHit
+import type {
+  ObjectClass,
+  OmmRecord,
+  PropagatedObject,
+  RendezvousScanHit
 } from "@/lib/orbit";
-import { azimuthToCompass, type PassWindow } from "@/lib/passes";
+import {
+  azimuthToCompass,
+  skyPhaseForSunElevation,
+  type PassWindow,
+  type SkyPhase
+} from "@/lib/passes";
 import { VISIBLE_PASSES_ONLY_KEY } from "@/lib/explorer-types";
 import { formatDateTimeShort, formatNumber } from "@/lib/explorer-utils";
-import type { Copy } from "@/lib/i18n";
+import {
+  buildPassesCsv,
+  buildRendezvousCsv,
+  csvTimestamp,
+  downloadCsv,
+  safeFilename
+} from "@/lib/export";
+import { buildPassesIcs, downloadIcs, passIcsDescribe } from "@/lib/ics";
+import {
+  dopplerShiftHz,
+  formatDopplerShift,
+  lookAnglesAt
+} from "@/lib/observer";
+import type { Copy, Locale } from "@/lib/i18n";
 import type { AnalysisTab, CollapsiblePanelId } from "@/lib/explorer-types";
+import type { SceneStore } from "@/lib/sceneStore";
 import { usePersistentState } from "@/hooks/usePersistentState";
 
 import { PanelSection } from "./ExplorerChrome";
 import { PassSkyPlot } from "./PassSkyPlot";
+import { PlaceSelect } from "./ObserverFields";
+import { SkyNowPanel } from "./SkyView";
 
 export type PrimaryCandidate = { groupId: string; record: OmmRecord };
 
@@ -44,11 +58,12 @@ function formatPassDuration(durationSec: number) {
   return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`;
 }
 
-const REGIME_LABELS: Record<OrbitRegime, keyof Copy> = {
-  LEO: "regimeLeo",
-  MEO: "regimeMeo",
-  GEO: "regimeGeo",
-  HEO: "regimeHeo"
+const SKY_PHASE_KEYS: Record<SkyPhase, keyof Copy> = {
+  day: "skyDay",
+  civil: "skyCivilTwilight",
+  nautical: "skyNauticalTwilight",
+  astronomical: "skyAstronomicalTwilight",
+  night: "skyNight"
 };
 
 type AnalysisPanelProps = {
@@ -71,6 +86,8 @@ type AnalysisPanelProps = {
   onRendezvousWindowHoursChange: (hours: number) => void;
   rendezvousMaxMissKm: number;
   onRendezvousMaxMissKmChange: (km: number) => void;
+  rendezvousTypeFilter: "all" | ObjectClass;
+  onRendezvousTypeFilterChange: (value: "all" | ObjectClass) => void;
   rendezvousHits: RendezvousScanHit[];
   rendezvousScanning: boolean;
   scanError: string | null;
@@ -89,6 +106,14 @@ type AnalysisPanelProps = {
   locationError: string | null;
   onRequestLocation: () => void;
   passes: PassWindow[];
+  observerSunElevationDeg?: number | null;
+  locale?: Locale;
+  store?: SceneStore | null;
+  sceneTime?: Date;
+  passWindowHours?: number;
+  onPassWindowHoursChange?: (hours: number) => void;
+  onJumpToPass?: (pass: PassWindow) => void;
+  frequencyMhz?: string;
 };
 
 export const AnalysisPanel = memo(function AnalysisPanel({
@@ -111,6 +136,8 @@ export const AnalysisPanel = memo(function AnalysisPanel({
   onRendezvousWindowHoursChange,
   rendezvousMaxMissKm,
   onRendezvousMaxMissKmChange,
+  rendezvousTypeFilter,
+  onRendezvousTypeFilterChange,
   rendezvousHits,
   rendezvousScanning,
   scanError,
@@ -128,7 +155,15 @@ export const AnalysisPanel = memo(function AnalysisPanel({
   locating,
   locationError,
   onRequestLocation,
-  passes
+  passes,
+  observerSunElevationDeg = null,
+  locale = "zh",
+  store = null,
+  sceneTime,
+  passWindowHours = 48,
+  onPassWindowHoursChange,
+  onJumpToPass,
+  frequencyMhz = ""
 }: AnalysisPanelProps) {
   const [visibleOnly, setVisibleOnly] = usePersistentState<boolean>(
     VISIBLE_PASSES_ONLY_KEY,
@@ -136,6 +171,43 @@ export const AnalysisPanel = memo(function AnalysisPanel({
   );
   const [expandedPassKey, setExpandedPassKey] = useState<string | null>(null);
   const shownPasses = visibleOnly ? passes.filter((pass) => pass.visible) : passes;
+  const observerSite = useMemo(
+    () => ({ latitudeDeg: observerLat, longitudeDeg: observerLon }),
+    [observerLat, observerLon]
+  );
+  const frequencyHz = Number(frequencyMhz.replace(",", ".")) * 1e6;
+  const hasFrequency = Number.isFinite(frequencyHz) && frequencyHz > 0;
+
+  // Conjunction result controls are view-only: the worker already scanned the
+  // chosen class/window/threshold, so sorting and text filtering stay instant.
+  const [hitSort, setHitSort] = useState<"miss" | "time" | "speed" | "current">("miss");
+  const [hitQuery, setHitQuery] = useState("");
+  const shownHits = useMemo(() => {
+    const needle = hitQuery.trim().toLowerCase();
+    const rows = needle
+      ? rendezvousHits.filter(
+          (hit) => hit.name.toLowerCase().includes(needle) || hit.noradId.includes(needle)
+        )
+      : [...rendezvousHits];
+    const value = (hit: RendezvousScanHit) => {
+      switch (hitSort) {
+        case "time":
+          return Date.parse(hit.closestAt);
+        case "speed":
+          return hit.relativeSpeedKmS;
+        case "current":
+          return hit.currentDistanceKm ?? Number.POSITIVE_INFINITY;
+        default:
+          return hit.missDistanceKm;
+      }
+    };
+    rows.sort((a, b) => {
+      const diff = value(a) - value(b);
+      if (Number.isFinite(diff) && diff !== 0) return hitSort === "speed" ? -diff : diff;
+      return a.missDistanceKm - b.missDistanceKm;
+    });
+    return rows;
+  }, [rendezvousHits, hitQuery, hitSort]);
 
   return (
     <PanelSection
@@ -168,6 +240,13 @@ export const AnalysisPanel = memo(function AnalysisPanel({
               onClick={() => onAnalysisTabChange("passes")}
             >
               <Telescope size={14} /> {t.passes}
+            </button>
+            <button
+              type="button"
+              className={analysisTab === "sky" ? "active" : ""}
+              onClick={() => onAnalysisTabChange("sky")}
+            >
+              <Eye size={14} /> {t.skyNow}
             </button>
           </div>
 
@@ -235,6 +314,22 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                   ))}
                 </select>
               </label>
+              <label className="window-row">
+                <span>{t.secondaryClass}</span>
+                <select
+                  value={rendezvousTypeFilter}
+                  onChange={(event) =>
+                    onRendezvousTypeFilterChange(event.target.value as "all" | ObjectClass)
+                  }
+                >
+                  <option value="all">{t.all}</option>
+                  {(["payload", "debris", "rocket", "unknown"] as const).map((type) => (
+                    <option key={type} value={type}>
+                      {t[type]}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="scan-action-row">
                 <button
                   className="text-button scan-button"
@@ -270,11 +365,13 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                 </div>
               ) : null}
               <div className="status-row">
-                <span>{t.scanResultsCount}</span>
+                <span>{rendezvousScanning ? t.scanProgress : t.scanResultsCount}</span>
                 <strong>
                   {rendezvousScanning
                     ? `${Math.round(scanProgress * 100)}%`
-                    : formatNumber(rendezvousHits.length)}
+                    : shownHits.length === rendezvousHits.length
+                      ? formatNumber(rendezvousHits.length)
+                      : `${formatNumber(shownHits.length)} / ${formatNumber(rendezvousHits.length)}`}
                 </strong>
               </div>
               {scanError ? (
@@ -282,13 +379,58 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                   {t.scanFailed}: {scanError}
                 </p>
               ) : null}
+              {rendezvousHits.length > 0 ? (
+                <div className="hit-toolbar">
+                  <div className="search-box compact-search">
+                    <Search size={14} />
+                    <input
+                      type="search"
+                      value={hitQuery}
+                      onChange={(event) => setHitQuery(event.target.value)}
+                      placeholder={t.filterHits}
+                      aria-label={t.filterHits}
+                    />
+                  </div>
+                  <div className="hit-controls">
+                    <label className="window-row">
+                      <span>{t.sortBy}</span>
+                      <select
+                        value={hitSort}
+                        onChange={(event) =>
+                          setHitSort(event.target.value as "miss" | "time" | "speed" | "current")
+                        }
+                      >
+                        <option value="miss">{t.sortByMiss}</option>
+                        <option value="time">{t.sortByTime}</option>
+                        <option value="speed">{t.sortBySpeed}</option>
+                        <option value="current">{t.sortByCurrent}</option>
+                      </select>
+                    </label>
+                    <button
+                      className="mini-button"
+                      type="button"
+                      disabled={shownHits.length === 0}
+                      onClick={() =>
+                        downloadCsv(
+                          `orbital-field-conjunctions-${safeFilename(selectedObject?.name ?? selectedRecord?.record.OBJECT_NAME ?? "primary")}-${csvTimestamp()}.csv`,
+                          buildRendezvousCsv(shownHits)
+                        )
+                      }
+                    >
+                      {t.exportCsv}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               {!selectedRecord ? (
                 <p className="empty-state">{t.needSelection}</p>
               ) : scanError ? null : rendezvousHits.length === 0 ? (
                 rendezvousScanning ? null : <p className="empty-state">{t.noRendezvous}</p>
+              ) : shownHits.length === 0 ? (
+                <p className="empty-state">{t.noRendezvousMatches}</p>
               ) : (
                 <ul className="pass-list">
-                  {rendezvousHits.map((hit) => {
+                  {shownHits.map((hit) => {
                     const key = `${hit.groupId}-${hit.noradId}`;
                     const expanded = expandedHitKey === key;
                     return (
@@ -369,8 +511,16 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                 </ul>
               )}
             </div>
-          ) : (
+          ) : analysisTab === "passes" ? (
             <div className="passes-body">
+              <PlaceSelect
+                t={t}
+                locale={locale}
+                observerLat={observerLat}
+                observerLon={observerLon}
+                onObserverLatChange={onObserverLatChange}
+                onObserverLonChange={onObserverLonChange}
+              />
               <div className="observer-row">
                 <label>
                   <small>{t.latitudeLabel}</small>
@@ -400,6 +550,15 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                   {locating ? t.locating : t.useMyLocation}
                 </button>
               </div>
+              {typeof observerSunElevationDeg === "number" ? (
+                <div className="observer-sky" role="status">
+                  <span>{t.sunElevationLabel}</span>
+                  <strong>
+                    {observerSunElevationDeg.toFixed(1)}° ·{" "}
+                    {t[SKY_PHASE_KEYS[skyPhaseForSunElevation(observerSunElevationDeg)]]}
+                  </strong>
+                </div>
+              ) : null}
               <label className="window-row">
                 <span>{t.minElevation}</span>
                 <select
@@ -413,6 +572,21 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                   ))}
                 </select>
               </label>
+              <label className="window-row">
+                <span>{t.analysisWindow}</span>
+                <select
+                  value={passWindowHours}
+                  onChange={(event) => onPassWindowHoursChange?.(Number(event.target.value))}
+                >
+                  {[24, 48, 168].map((hours) => (
+                    <option key={hours} value={hours}>
+                      {hours >= 48
+                        ? `${hours / 24} ${t.unitDay}`
+                        : `${hours} ${t.hoursShort}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {locationError ? <p className="error-text">{locationError}</p> : null}
               {!selectedRecord ? (
                 <p className="empty-state">{t.needSelection}</p>
@@ -420,20 +594,77 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                 <p className="empty-state">{t.noPasses}</p>
               ) : (
                 <>
-                  <label className="window-row visible-only-row">
-                    <span>{t.visiblePassesOnly}</span>
-                    <input
-                      type="checkbox"
-                      checked={visibleOnly}
-                      onChange={(event) => setVisibleOnly(event.target.checked)}
-                    />
-                  </label>
+                  <div className="passes-toolbar">
+                    <label className="window-row visible-only-row">
+                      <span>{t.visiblePassesOnly}</span>
+                      <input
+                        type="checkbox"
+                        checked={visibleOnly}
+                        onChange={(event) => setVisibleOnly(event.target.checked)}
+                      />
+                    </label>
+                    <button
+                      className="mini-button"
+                      type="button"
+                      disabled={passes.length === 0}
+                      onClick={() =>
+                        downloadCsv(
+                          `orbital-field-passes-${safeFilename(selectedObject?.name ?? selectedRecord?.record.OBJECT_NAME ?? "object")}-${csvTimestamp()}.csv`,
+                          buildPassesCsv(passes)
+                        )
+                      }
+                    >
+                      {t.exportCsv}
+                    </button>
+                    <button
+                      className="mini-button"
+                      type="button"
+                      disabled={shownPasses.length === 0}
+                      onClick={() => {
+                        const objectName =
+                          selectedObject?.name ??
+                          selectedRecord?.record.OBJECT_NAME ??
+                          "object";
+                        const events = shownPasses.map((pass) => ({
+                          objectName,
+                          noradId: selectedObject?.noradId ?? String(selectedRecord?.record.NORAD_CAT_ID ?? ""),
+                          pass
+                        }));
+                        downloadIcs(
+                          `orbital-field-passes-${safeFilename(objectName)}-${csvTimestamp()}.ics`,
+                          buildPassesIcs(events, {
+                            calendarName: `${objectName} · ${t.passes}`,
+                            alarmMinutes: 10,
+                            describe: (event) => passIcsDescribe(t, event),
+                            location: `${observerLat.toFixed(4)}, ${observerLon.toFixed(4)}`
+                          })
+                        );
+                      }}
+                    >
+                      {t.exportIcs}
+                    </button>
+                  </div>
                   {shownPasses.length === 0 ? (
                     <p className="empty-state">{t.noPasses}</p>
                   ) : (
                     <ul className="pass-list">
                       {shownPasses.map((pass) => {
                         const expanded = expandedPassKey === pass.startAt;
+                        const dopplerReading = (iso: string) => {
+                          if (!hasFrequency || !selectedRecord) return null;
+                          const ms = Date.parse(iso);
+                          if (!Number.isFinite(ms)) return null;
+                          const look = lookAnglesAt(selectedRecord.record, observerSite, new Date(ms));
+                          return look ? dopplerShiftHz(frequencyHz, look.rangeRateKmS) : null;
+                        };
+                        const doppler =
+                          expanded && hasFrequency && selectedRecord
+                            ? {
+                                rise: dopplerReading(pass.visibleStartAt ?? pass.startAt),
+                                peak: dopplerReading(pass.peakAt),
+                                set: dopplerReading(pass.visibleEndAt ?? pass.endAt)
+                              }
+                            : null;
                         return (
                           <li key={pass.startAt} className="pass-row">
                             <button
@@ -464,7 +695,39 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                               <span>
                                 {t.duration} {formatPassDuration(pass.durationSec)}
                               </span>
+                              {typeof pass.sunElevationAtPeakDeg === "number" ? (
+                                <span>
+                                  {t.sunAtPeak} {pass.sunElevationAtPeakDeg.toFixed(0)}°
+                                </span>
+                              ) : null}
                             </div>
+                            {onJumpToPass ? (
+                              <div className="pass-row-actions">
+                                <button
+                                  className="mini-button"
+                                  type="button"
+                                  onClick={() => onJumpToPass(pass)}
+                                >
+                                  {t.jumpToPass}
+                                </button>
+                              </div>
+                            ) : null}
+                            {expanded && doppler ? (
+                              <div className="pass-doppler">
+                                <span>
+                                  {t.riseAt}{" "}
+                                  {doppler.rise === null ? "-" : formatDopplerShift(doppler.rise)}
+                                </span>
+                                <span>
+                                  {t.peakElevation}{" "}
+                                  {doppler.peak === null ? "-" : formatDopplerShift(doppler.peak)}
+                                </span>
+                                <span>
+                                  {t.setAt}{" "}
+                                  {doppler.set === null ? "-" : formatDopplerShift(doppler.set)}
+                                </span>
+                              </div>
+                            ) : null}
                             {expanded ? <PassSkyPlot pass={pass} t={t} /> : null}
                           </li>
                         );
@@ -474,162 +737,31 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                 </>
               )}
             </div>
-          )}
+          ) : store ? (
+            <SkyNowPanel
+              t={t}
+              locale={locale}
+              store={store}
+              observer={observerSite}
+              observerLat={observerLat}
+              observerLon={observerLon}
+              onObserverLatChange={onObserverLatChange}
+              onObserverLonChange={onObserverLonChange}
+              minElevationDeg={minElevationDeg}
+              onMinElevationDegChange={onMinElevationDegChange}
+              locating={locating}
+              locationError={locationError}
+              onRequestLocation={onRequestLocation}
+              sceneTime={sceneTime ?? new Date()}
+              selectedId={selectedId}
+              onSelect={onSelect}
+            />
+          ) : null}
         </>
       ) : null}
     </PanelSection>
   );
 });
 
-type SelectedPanelProps = {
-  t: Copy;
-  collapsed?: boolean;
-  onToggle?: (panelId: CollapsiblePanelId) => void;
-  selectedObject: PropagatedObject | null;
-  keplerian?: KeplerianSummary | null;
-  sceneTime: Date;
-  watchlist: string[];
-  propagatedCount: number;
-  onToggleWatchlist: (id: string) => void;
-  onExportOmm: () => void;
-  onFocusSelected: (id: string) => void;
-};
-
-export function SelectedPanel({
-  t,
-  collapsed = false,
-  onToggle,
-  selectedObject,
-  keplerian = null,
-  sceneTime,
-  watchlist,
-  propagatedCount,
-  onToggleWatchlist,
-  onExportOmm,
-  onFocusSelected
-}: SelectedPanelProps) {
-  return (
-    <PanelSection
-      panelId="selected"
-      className="selected-panel"
-      collapsed={collapsed}
-      onToggle={onToggle}
-      t={t}
-      label={selectedObject ? t.selected : t.noSelection}
-      title={
-        <>
-          <Satellite size={16} />
-          <span>{selectedObject ? t.selected : t.noSelection}</span>
-        </>
-      }
-    >
-      {!collapsed && selectedObject ? (
-        <>
-          <div className="selected-head">
-            <h2>{selectedObject.name}</h2>
-            <div className="selected-head-actions">
-              <button
-                type="button"
-                className="icon-button compact"
-                onClick={() => onFocusSelected(selectedObject.id)}
-                title={t.focusOnGlobe}
-                aria-label={t.focusOnGlobe}
-              >
-                <Crosshair size={16} />
-              </button>
-              <button
-                type="button"
-                className="icon-button compact"
-                onClick={onExportOmm}
-                title={t.exportOmm}
-                aria-label={t.exportOmm}
-              >
-                <Download size={16} />
-              </button>
-              <button
-                type="button"
-                className="icon-button compact"
-                onClick={() => onToggleWatchlist(selectedObject.id)}
-                aria-pressed={watchlist.includes(selectedObject.id)}
-                title={
-                  watchlist.includes(selectedObject.id)
-                    ? t.removeFromWatchlist
-                    : t.addToWatchlist
-                }
-              >
-                {watchlist.includes(selectedObject.id) ? (
-                  <Star size={16} fill="#fbbf24" stroke="#fbbf24" />
-                ) : (
-                  <StarOff size={16} />
-                )}
-              </button>
-            </div>
-          </div>
-          <div className="selected-badges">
-            <span className={clsx("status-pill", selectedObject.inShadow ? "eclipsed" : "sunlit")}>
-              {selectedObject.inShadow ? t.eclipsed : t.sunlit}
-            </span>
-            {keplerian ? (
-              <span className="status-pill regime">
-                {t[REGIME_LABELS[keplerian.regime]]}
-              </span>
-            ) : null}
-          </div>
-          <div className="detail-grid">
-            <span>{t.norad}</span>
-            <strong>{selectedObject.noradId}</strong>
-            <span>{t.internationalId}</span>
-            <strong>{selectedObject.objectId ?? "-"}</strong>
-            <span>{t.classification}</span>
-            <strong>{t[selectedObject.objectType]}</strong>
-            <span>{t.epoch}</span>
-            <strong>
-              {formatDateTimeShort(parseOmmEpoch(selectedObject.epoch) ?? Number.NaN)}
-            </strong>
-            <span>{t.latitude}</span>
-            <strong>{selectedObject.latitude.toFixed(3)} deg</strong>
-            <span>{t.longitude}</span>
-            <strong>{selectedObject.longitude.toFixed(3)} deg</strong>
-            <span>{t.altitudeKm}</span>
-            <strong>{formatNumber(selectedObject.altitudeKm, 1)} km</strong>
-            <span>{t.velocity}</span>
-            <strong>{selectedObject.speedKmS.toFixed(3)} km/s</strong>
-            <span>{t.dataAge}</span>
-            <strong>
-              {formatNumber(Math.abs(dataAgeHours(selectedObject.epoch, sceneTime) ?? 0), 1)} h
-            </strong>
-            <span>{t.trackFrame}</span>
-            <strong>{t.inertialTrack}</strong>
-          </div>
-          {keplerian ? (
-            <section className="elements-section">
-              <h3 className="elements-title">{t.orbitalElements}</h3>
-              <div className="detail-grid">
-                <span>{t.regime}</span>
-                <strong>{t[REGIME_LABELS[keplerian.regime]]}</strong>
-                <span>{t.orbitPeriod}</span>
-                <strong>{keplerian.periodMinutes.toFixed(1)} min</strong>
-                <span>{t.perigee}</span>
-                <strong>{formatNumber(keplerian.perigeeKm, 0)} km</strong>
-                <span>{t.apogee}</span>
-                <strong>{formatNumber(keplerian.apogeeKm, 0)} km</strong>
-                <span>{t.inclination}</span>
-                <strong>{keplerian.inclinationDeg.toFixed(2)}°</strong>
-                <span>{t.eccentricity}</span>
-                <strong>{keplerian.eccentricity.toFixed(5)}</strong>
-                <span>{t.raan}</span>
-                <strong>{keplerian.raanDeg.toFixed(2)}°</strong>
-                <span>{t.argOfPericenter}</span>
-                <strong>{keplerian.argOfPericenterDeg.toFixed(2)}°</strong>
-                <span>{t.meanAnomaly}</span>
-                <strong>{keplerian.meanAnomalyDeg.toFixed(2)}°</strong>
-              </div>
-            </section>
-          ) : null}
-        </>
-      ) : !collapsed ? (
-        <p className="empty-state">{propagatedCount ? t.noSelection : t.noMatches}</p>
-      ) : null}
-    </PanelSection>
-  );
-}
+export { SelectedPanel } from "./SelectedPanel";
+export type { SelectedPanelProps } from "./SelectedPanel";

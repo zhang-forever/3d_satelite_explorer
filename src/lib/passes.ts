@@ -377,3 +377,65 @@ export function azimuthToCompass(azimuthDeg: number) {
   const index = Math.round(normalized / 22.5) % 16;
   return COMPASS_POINTS[index];
 }
+
+/** Topocentric look angles of one Earth-fixed position from an observer. */
+export type ObserverLookAngles = {
+  azimuthDeg: number;
+  /** Degrees above the local horizon; negative means below it. */
+  elevationDeg: number;
+  rangeKm: number;
+};
+
+/**
+ * Azimuth, elevation and slant range for an ECF position (km). Shares the same
+ * geometry as the pass predictor so the inspector and pass list agree on what
+ * is above the horizon.
+ */
+export function lookAnglesFromEcf(
+  observer: ObserverLocation,
+  positionEcfKm: { x: number; y: number; z: number }
+): ObserverLookAngles | null {
+  if (
+    !Number.isFinite(positionEcfKm.x) ||
+    !Number.isFinite(positionEcfKm.y) ||
+    !Number.isFinite(positionEcfKm.z)
+  ) {
+    return null;
+  }
+  const angles = ecfToLookAngles(
+    {
+      latitude: degreesToRadians(observer.latitudeDeg),
+      longitude: degreesToRadians(observer.longitudeDeg),
+      height: observer.heightKm ?? 0
+    },
+    positionEcfKm
+  );
+  if (
+    !Number.isFinite(angles.azimuth) ||
+    !Number.isFinite(angles.elevation) ||
+    !Number.isFinite(angles.rangeSat)
+  ) {
+    return null;
+  }
+  return {
+    azimuthDeg: (radiansToDegrees(angles.azimuth) + 360) % 360,
+    elevationDeg: radiansToDegrees(angles.elevation),
+    rangeKm: angles.rangeSat
+  };
+}
+
+export type SkyPhase = "day" | "civil" | "nautical" | "astronomical" | "night";
+
+/**
+ * Standard solar-elevation bands used by skywatching sites:
+ * day (> 0°), civil (0…−6°), nautical (−6…−12°), astronomical (−12…−18°),
+ * night (≤ −18°).
+ */
+export function skyPhaseForSunElevation(elevationDeg: number): SkyPhase {
+  if (!Number.isFinite(elevationDeg)) return "day";
+  if (elevationDeg > 0) return "day";
+  if (elevationDeg > -6) return "civil";
+  if (elevationDeg > -12) return "nautical";
+  if (elevationDeg > -18) return "astronomical";
+  return "night";
+}

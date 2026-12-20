@@ -14,6 +14,7 @@ import {
   isSunSynchronous,
   keplerianSummary,
   launchYear,
+  nextIlluminationTransition,
   objectClass,
   orbitRegime,
   orbitalPeriodMinutes,
@@ -463,6 +464,34 @@ describe("shadowFactor", () => {
     expect(isInEarthShadow(dark, sun)).toBe(shadowFactor(dark, sun) < 0.5);
     expect(isInEarthShadow(lit, sun)).toBe(false);
     expect(isInEarthShadow(dark, sun)).toBe(true);
+  });
+});
+
+describe("nextIlluminationTransition", () => {
+  it("finds the next 50% sunlight crossing and bisects it to the second", () => {
+    const from = new Date("2026-04-28T00:00:00Z");
+    const next = nextIlluminationTransition(iss, from, { windowHours: 24, stepSeconds: 30 });
+    expect(next).not.toBeNull();
+    const atMs = Date.parse(next!.at);
+    expect(atMs).toBeGreaterThanOrEqual(from.getTime());
+    expect(atMs).toBeLessThan(from.getTime() + 24 * 3_600_000);
+
+    const satrec = createSatrec(iss);
+    const shadowedAt = (ms: number) => {
+      const at = new Date(ms);
+      const state = propagate(satrec, at);
+      if (!state || typeof state.position === "boolean") throw new Error("propagation failed");
+      return shadowFactor(state.position, sunDirectionEci(at)) < 0.5;
+    };
+    expect(shadowedAt(atMs + 5_000)).toBe(next!.enteringShadow);
+    expect(shadowedAt(atMs - 5_000)).toBe(!next!.enteringShadow);
+  });
+
+  it("returns null when the window contains no transition", () => {
+    const from = new Date("2026-04-28T00:00:00Z");
+    expect(
+      nextIlluminationTransition(iss, from, { windowHours: 0.00001, stepSeconds: 30 })
+    ).toBeNull();
   });
 });
 

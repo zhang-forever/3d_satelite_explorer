@@ -11,8 +11,12 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  FileDown,
   HelpCircle,
   Languages,
+  Maximize2,
+  Minimize2,
+  Moon,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -129,7 +133,11 @@ type ExplorerSearchProps = {
   onQueryChange: (value: string) => void;
   results: PropagatedObject[];
   onSelect: (id: string) => void;
+  /** Suggested targets present in the loaded records, shown before typing. */
+  quickPicks?: Array<{ id: string; name: string }>;
 };
+
+const SEARCH_RESULT_LIMIT = 40;
 
 /** Search page: filters the globe and lists the matching objects. */
 export function ExplorerSearch({
@@ -137,8 +145,29 @@ export function ExplorerSearch({
   query,
   onQueryChange,
   results,
-  onSelect
+  onSelect,
+  quickPicks = []
 }: ExplorerSearchProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  // A new query starts from its best-ranked hit; arrow keys move from there.
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  const active = results.length === 0 ? -1 : Math.min(activeIndex, results.length - 1);
+
+  useEffect(() => {
+    if (active < 0) return;
+    const node = listRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    node?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
+
+  const chooseActive = () => {
+    if (active >= 0 && results[active]) onSelect(results[active].id);
+  };
+
   return (
     <div className="drawer-search">
       <div className="search-box">
@@ -147,35 +176,101 @@ export function ExplorerSearch({
           type="search"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && results.length > 0) {
+              event.preventDefault();
+              setActiveIndex((index) => Math.min(Math.max(index, 0) + 1, results.length - 1));
+            } else if (event.key === "ArrowUp" && results.length > 0) {
+              event.preventDefault();
+              setActiveIndex((index) => Math.max(Math.min(index, results.length - 1) - 1, 0));
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              chooseActive();
+            } else if (event.key === "Escape" && query) {
+              event.preventDefault();
+              onQueryChange("");
+            }
+          }}
           placeholder={t.searchPlaceholder}
           aria-label={t.searchPlaceholder}
+          aria-controls="explorer-search-results"
+          autoComplete="off"
           autoFocus
         />
+        {query ? (
+          <button
+            className="search-clear"
+            type="button"
+            aria-label={t.clearSearch}
+            title={t.clearSearch}
+            onClick={() => onQueryChange("")}
+          >
+            ✕
+          </button>
+        ) : null}
       </div>
 
       {query.trim() ? (
         results.length ? (
-          <div className="search-results">
-            {results.map((object) => (
-              <button
-                key={object.id}
-                className="search-result"
-                type="button"
-                onClick={() => onSelect(object.id)}
-              >
-                <span className="search-result-name">{object.name}</span>
-                <span className="search-result-meta">
-                  <small>{object.noradId}</small>
-                  <small>{formatNumber(object.altitudeKm, 0)} km</small>
-                </span>
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="search-results-head">
+              <span>{t.searchResultsLabel}</span>
+              <strong>{results.length}</strong>
+            </div>
+            <div
+              id="explorer-search-results"
+              ref={listRef}
+              className="search-results"
+              aria-label={t.searchResultsLabel}
+            >
+              {results.map((object, index) => (
+                <button
+                  key={object.id}
+                  id={`explorer-search-result-${index}`}
+                  className={clsx("search-result", index === active && "active")}
+                  type="button"
+                  aria-current={index === active ? "true" : undefined}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => onSelect(object.id)}
+                >
+                  <span className="search-result-name">{object.name}</span>
+                  <span className="search-result-meta">
+                    <small className="search-result-type">{t[object.objectType]}</small>
+                    <small>{object.noradId}</small>
+                    <small>{formatNumber(object.altitudeKm, 0)} km</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {results.length >= SEARCH_RESULT_LIMIT ? (
+              <p className="search-limit-note">{t.searchLimitNote}</p>
+            ) : null}
+          </>
         ) : (
           <p className="empty-state">{t.noSearchResults}</p>
         )
       ) : (
-        <p className="empty-state">{t.searchPlaceholder}</p>
+        <div className="search-empty">
+          <p className="empty-state">{t.searchHint}</p>
+          {quickPicks.length ? (
+            <>
+              <span className="search-suggest-label">{t.quickPicks}</span>
+              <div className="search-suggestions">
+                {quickPicks.map((pick) => (
+                  <button
+                    key={pick.id}
+                    className="search-suggestion"
+                    type="button"
+                    onClick={() => onSelect(pick.id)}
+                  >
+                    <span>{pick.name}</span>
+                    <small>{pick.id}</small>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
       )}
     </div>
   );
@@ -250,6 +345,10 @@ export function ShortcutsOverlay({ t, onClose }: ShortcutsOverlayProps) {
             <span>{t.lLanguage}</span>
           </div>
           <div className="shortcut-row">
+            <kbd>/</kbd>
+            <span>{t.keyboardSearch}</span>
+          </div>
+          <div className="shortcut-row">
             <kbd>A</kbd>
             <span>{t.keyboardAutoRotate}</span>
           </div>
@@ -271,12 +370,16 @@ export function ShortcutsOverlay({ t, onClose }: ShortcutsOverlayProps) {
 // Legend
 // ---------------------------------------------------------------------------
 
+type LegendGroup = { id: string; label: string; color: string };
+
 type ExplorerLegendProps = {
   t: Copy;
   locale?: Locale;
   colorMode?: ColorMode;
   onColorModeChange?: (mode: ColorMode) => void;
   hasSecondaryTrack?: boolean;
+  /** Loaded catalogs, so group mode only shows colours actually on the globe. */
+  groups?: LegendGroup[];
 };
 
 const COLOR_MODE_OPTIONS: Array<{ mode: ColorMode; label: keyof Copy }> = [
@@ -304,8 +407,19 @@ export const ExplorerLegend = memo(function ExplorerLegend({
   locale = "en",
   colorMode = "group",
   onColorModeChange,
-  hasSecondaryTrack = false
+  hasSecondaryTrack = false,
+  groups
 }: ExplorerLegendProps) {
+  // Without an explicit list (unit tests, fixtures) fall back to the opening
+  // picker order so the component still renders standalone.
+  const groupItems: LegendGroup[] =
+    groups ??
+    AVAILABLE_CATALOGS.slice(0, 5).map((catalog) => ({
+      id: catalog.id,
+      label: catalog.label[locale],
+      color: catalog.color
+    }));
+
   return (
     <div className="legend" aria-label={t.legend}>
       <div className="legend-head">
@@ -362,18 +476,22 @@ export const ExplorerLegend = memo(function ExplorerLegend({
               </li>
             ))
           : null}
-        {colorMode === "group"
-          ? AVAILABLE_CATALOGS.slice(0, 5).map((catalog) => (
-              <li key={catalog.id}>
-                <span
-                  className="legend-dot"
-                  style={{ backgroundColor: catalog.color }}
-                  aria-hidden
-                />
-                {catalog.label[locale]}
-              </li>
-            ))
-          : null}
+        {colorMode === "group" && groupItems.length ? (
+          <li className="legend-groups-item">
+            <ul className="legend-group-grid">
+              {groupItems.map((group) => (
+                <li key={group.id}>
+                  <span
+                    className="legend-dot"
+                    style={{ backgroundColor: group.color }}
+                    aria-hidden
+                  />
+                  <span className="legend-label">{group.label}</span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ) : null}
         <li className="legend-separator" aria-hidden />
         <li>
           <span className="legend-line amber" aria-hidden />
@@ -437,6 +555,11 @@ type ExplorerToolsProps = {
   onResetLayout: () => void;
   /** Current shareable URL. Defaults to `window.location.href` on click. */
   getShareUrl?: () => string;
+  /** Visible-object count shown on the CSV export action. */
+  visibleCount?: number;
+  onExportCsv?: () => void;
+  nightMode?: boolean;
+  onToggleNightMode?: () => void;
 };
 
 export function ExplorerTools({
@@ -451,16 +574,40 @@ export function ExplorerTools({
   onToggleAutoRotate,
   onToggleLocale,
   onResetLayout,
-  getShareUrl
+  getShareUrl,
+  visibleCount,
+  onExportCsv,
+  nightMode = false,
+  onToggleNightMode
 }: ExplorerToolsProps) {
   const [copied, setCopied] = useState(false);
   const [manualUrl, setManualUrl] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
   const manualInputRef = useRef<HTMLInputElement>(null);
 
   // Select the fallback text so the user can copy it with one keystroke.
   useEffect(() => {
     if (manualUrl) manualInputRef.current?.select();
   }, [manualUrl]);
+
+  useEffect(() => {
+    const sync = () => setFullscreen(Boolean(document.fullscreenElement));
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  const toggleFullscreen = () => {
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => undefined);
+      } else {
+        void document.documentElement.requestFullscreen?.().catch(() => undefined);
+      }
+    } catch {
+      // Fullscreen can be blocked by permissions policy; leave the UI as-is.
+    }
+  };
 
   const copyShareLink = async () => {
     const url = getShareUrl ? getShareUrl() : window.location.href;
@@ -499,6 +646,14 @@ export function ExplorerTools({
         onClick={onRefresh}
       />
       <ToolRow icon={Camera} label={t.screenshot} onClick={onScreenshot} />
+      {onExportCsv ? (
+        <ToolRow
+          icon={FileDown}
+          label={t.exportVisibleCsv}
+          state={visibleCount !== undefined ? formatNumber(visibleCount) : undefined}
+          onClick={onExportCsv}
+        />
+      ) : null}
       <ToolRow icon={HelpCircle} label={t.keyboardShortcuts} onClick={onOpenShortcuts} />
       <ToolRow
         icon={RotateCw}
@@ -529,6 +684,19 @@ export function ExplorerTools({
             aria-label={t.copyShareLink}
           />
         </div>
+      ) : null}
+      <ToolRow
+        icon={fullscreen ? Minimize2 : Maximize2}
+        label={fullscreen ? t.exitFullscreen : t.fullscreen}
+        onClick={toggleFullscreen}
+      />
+      {onToggleNightMode ? (
+        <ToolRow
+          icon={Moon}
+          label={t.nightMode}
+          state={nightMode ? "ON" : "OFF"}
+          onClick={onToggleNightMode}
+        />
       ) : null}
       <ToolRow icon={RotateCcw} label={t.resetLayout} onClick={onResetLayout} />
     </div>

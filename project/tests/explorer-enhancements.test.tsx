@@ -81,7 +81,8 @@ vi.mock("@/hooks/usePersistentState", async () => {
   };
 });
 
-vi.mock("@/lib/passes", () => ({
+vi.mock("@/lib/passes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/passes")>()),
   predictPasses: (...args: unknown[]) => predictPassesMock(...(args as [])),
   azimuthToCompass: () => "N"
 }));
@@ -218,6 +219,8 @@ function analysisPanelProps() {
     onRendezvousWindowHoursChange: () => {},
     rendezvousMaxMissKm: 50,
     onRendezvousMaxMissKmChange: () => {},
+    rendezvousTypeFilter: "all" as const,
+    onRendezvousTypeFilterChange: () => {},
     rendezvousHits: [],
     rendezvousScanning: false,
     scanError: null,

@@ -195,6 +195,21 @@
   justify-self: end;
 }
 
+.passes-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.passes-toolbar .window-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.passes-toolbar .mini-button {
+  flex: 0 0 auto;
+}
+
 .sky-plot {
   display: grid;
   gap: 4px;
@@ -602,9 +617,14 @@
   cursor: pointer;
 }
 
-.search-result:hover {
+.search-result:hover,
+.search-result.active {
   border-left-color: var(--cyan);
   background: rgba(125, 211, 252, 0.05);
+}
+
+.search-result.active {
+  background: rgba(125, 211, 252, 0.09);
 }
 
 .search-result-name {
@@ -623,6 +643,119 @@
   color: var(--faint);
   font-family: var(--mono);
   font-size: 10px;
+}
+
+.search-result-type {
+  color: var(--muted) !important;
+  font-family: inherit !important;
+}
+
+.search-box {
+  position: relative;
+}
+
+.search-clear {
+  display: grid;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.search-clear:hover {
+  background: rgba(125, 211, 252, 0.16);
+  color: var(--cyan);
+}
+
+.search-results-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.search-results-head strong {
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.search-limit-note {
+  margin-top: 10px;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.search-empty {
+  display: grid;
+  gap: 10px;
+}
+
+.search-empty .empty-state {
+  line-height: 1.5;
+}
+
+.search-suggest-label {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.search-suggestions {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.search-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 6px;
+  border: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.06);
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-suggestion span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-suggestion small {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.search-suggestion:hover {
+  border-left-color: var(--cyan);
+  background: rgba(125, 211, 252, 0.05);
 }
 
 /* ---- tools page -------------------------------------------------------- */
@@ -666,21 +799,33 @@
 
 /* ---- responsive -------------------------------------------------------- */
 
-@media (max-width: 1120px) {
-  .app-shell {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
-
+/* Tablet / laptop: the inspector keeps its own grid column instead of floating
+   over the stage, and the drawer slides over the stage as an overlay so opening
+   it never squeezes the globe below a usable width. The cutoff is 1400px
+   because the four-column desktop layout needs that much room for the top bar
+   and timeline to stay single-purpose. */
+@media (max-width: 1400px) and (min-width: 761px) {
+  .app-shell,
   .app-shell.drawer-open {
-    grid-template-columns: 56px 300px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr) 288px;
   }
 
-  .app-shell.right-rail-collapsed {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
-
+  .app-shell.right-rail-collapsed,
   .app-shell.drawer-open.right-rail-collapsed {
-    grid-template-columns: 56px 300px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr) 56px;
+  }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 56px;
+    z-index: 30;
+    width: 300px;
+    min-height: 0;
+    max-height: none;
+    border-right: 1px solid var(--line-strong);
+    box-shadow: 24px 0 60px rgba(0, 0, 0, 0.55);
   }
 }
 
@@ -773,4 +918,188 @@
     width: 40px;
     height: 40px;
   }
+}
+
+/* ---- conjunction result controls --------------------------------------- */
+.hit-toolbar {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.hit-toolbar .search-box.compact-search {
+  min-height: 32px;
+  margin-top: 0;
+  padding: 0 9px;
+}
+
+.hit-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hit-controls .window-row {
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  font-size: 11px;
+}
+
+.hit-controls select {
+  min-height: 28px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.hit-controls .mini-button {
+  flex: 0 0 auto;
+}
+
+/* ---- observer sky / horizon readouts ----------------------------------- */
+.observer-sky {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.42);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.observer-sky strong {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+}
+
+.above-horizon {
+  color: var(--green) !important;
+}
+
+/* ---- catalog insights (status page) ------------------------------------ */
+.insights {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.insights-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.insights-title small {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.insight-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.insight-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.46);
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.insight-chip strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.insight-subtitle {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.altitude-bars {
+  display: grid;
+  gap: 4px;
+}
+
+.altitude-bar-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.altitude-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.altitude-bar-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.altitude-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #22d3ee, #38bdf8);
+}
+
+.altitude-bar-row strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.insight-groups {
+  display: grid;
+  gap: 4px;
+}
+
+.insight-groups li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.insight-groups strong {
+  margin-left: auto;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
 }

@@ -172,12 +172,34 @@ const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   second: "2-digit"
 };
 
-function dateTimeFormat(kind: "full" | "short") {
+const DATE_TIME_MINUTE_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit"
+};
+
+/**
+ * Locale-appropriate compact date AND time. The bare `Intl.DateTimeFormat`
+ * default is date-only in most locales, which silently dropped the time of
+ * day from pass windows and conjunction events.
+ */
+const DATE_TIME_SHORT_OPTIONS: Intl.DateTimeFormatOptions = {
+  dateStyle: "short",
+  timeStyle: "short"
+};
+
+function dateTimeFormat(kind: "full" | "short" | "minute") {
   let formatter = dateTimeFormats.get(kind);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(
       undefined,
-      kind === "full" ? DATE_TIME_OPTIONS : undefined
+      kind === "full"
+        ? DATE_TIME_OPTIONS
+        : kind === "minute"
+          ? DATE_TIME_MINUTE_OPTIONS
+          : DATE_TIME_SHORT_OPTIONS
     );
     dateTimeFormats.set(kind, formatter);
   }
@@ -199,4 +221,26 @@ export function formatDateTime(value: string | number | Date) {
 export function formatDateTimeShort(value: string | number | Date) {
   const date = toDate(value);
   return date ? dateTimeFormat("short").format(date) : "-";
+}
+
+/** Date with hours and minutes — precise enough for a TLE epoch. */
+export function formatDateTimeMinute(value: string | number | Date) {
+  const date = toDate(value);
+  return date ? dateTimeFormat("minute").format(date) : "-";
+}
+
+/**
+ * Human-friendly data age: minutes under an hour, hours under a day, then
+ * whole days with the remaining hours ("8d 15.8h" / "8天 15.8小时").
+ */
+export function formatDataAge(hours: number, t: Copy) {
+  const abs = Math.abs(hours);
+  if (!Number.isFinite(abs)) return "-";
+  if (abs < 1) return `${Math.round(abs * 60)}${t.unitMinute}`;
+  if (abs < 24) return `${abs.toFixed(1)}${t.unitHour}`;
+  const days = Math.floor(abs / 24);
+  const remainder = Math.round((abs - days * 24) * 10) / 10;
+  return remainder > 0
+    ? `${days}${t.unitDay} ${remainder}${t.unitHour}`
+    : `${days}${t.unitDay}`;
 }

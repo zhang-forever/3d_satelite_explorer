@@ -7,9 +7,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import type { IndexedRecord } from "@/lib/explorer-types";
+import {
+  MIN_ELEVATION_KEY,
+  OBSERVER_LAT_KEY,
+  OBSERVER_LON_KEY,
+  type IndexedRecord
+} from "@/lib/explorer-types";
 import { normalizeText } from "@/lib/explorer-utils";
-import type { OmmRecord, RendezvousScanHit } from "@/lib/orbit";
+import { usePersistentState } from "./usePersistentState";
+import type { ObjectClass, OmmRecord, RendezvousScanHit } from "@/lib/orbit";
 
 // ---------------------------------------------------------------------------
 // Observer location
@@ -24,9 +30,14 @@ function clampNumber(value: number, min: number, max: number) {
  * `observer` object is memoized because `GlobeScene` re-runs an effect on it.
  */
 export function useObserverLocation(locationUnavailable: string) {
-  const [observerLat, setObserverLat] = useState<number>(40.0);
-  const [observerLon, setObserverLon] = useState<number>(116.4);
-  const [minElevationDeg, setMinElevationDeg] = useState(10);
+  // Observer coordinates survive a reload: pass predictions are location
+  // specific, and re-entering lat/lon on every visit was busywork.
+  const [observerLat, setObserverLat] = usePersistentState<number>(OBSERVER_LAT_KEY, 40.0);
+  const [observerLon, setObserverLon] = usePersistentState<number>(OBSERVER_LON_KEY, 116.4);
+  const [minElevationDeg, setMinElevationDeg] = usePersistentState<number>(
+    MIN_ELEVATION_KEY,
+    10
+  );
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
@@ -108,6 +119,7 @@ export function useRendezvousScan({
 }: RendezvousScanOptions) {
   const [rendezvousWindowHours, setRendezvousWindowHours] = useState(24);
   const [rendezvousMaxMissKm, setRendezvousMaxMissKm] = useState(50);
+  const [rendezvousTypeFilter, setRendezvousTypeFilter] = useState<"all" | ObjectClass>("all");
   const [rendezvousHits, setRendezvousHits] = useState<RendezvousScanHit[]>([]);
   const [rendezvousScanning, setRendezvousScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -204,7 +216,8 @@ export function useRendezvousScan({
         stepMinutes: 5,
         refinementSeconds: 30,
         hitMaxDistanceKm: rendezvousMaxMissKm,
-        maxResults: 25
+        maxResults: 25,
+        secondaryTypes: rendezvousTypeFilter === "all" ? undefined : [rendezvousTypeFilter]
       }
     });
     return () => {
@@ -216,6 +229,7 @@ export function useRendezvousScan({
     rendezvousMaxMissKm,
     visible,
     rendezvousWindowHours,
+    rendezvousTypeFilter,
     scanNonce,
     selectedRecord,
     workerNonce,
@@ -228,6 +242,8 @@ export function useRendezvousScan({
     setRendezvousWindowHours,
     rendezvousMaxMissKm,
     setRendezvousMaxMissKm,
+    rendezvousTypeFilter,
+    setRendezvousTypeFilter,
     expandedHitKey,
     setExpandedHitKey,
     rendezvousHits,

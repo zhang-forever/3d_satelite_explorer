@@ -9,10 +9,15 @@ import { AVAILABLE_CATALOGS, IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
 import {
   AUTO_ROTATE_KEY,
   COLOR_MODE_KEY,
+  DEFAULT_PASS_ALERT_RULE,
   DRAWER_KEY,
   EMPTY_WATCHLIST,
   LOCALE_KEY,
+  NIGHT_MODE_KEY,
+  PASS_ALERTS_KEY,
   PASSES_TICK_MS,
+  PASS_WINDOW_KEY,
+  RADIO_FREQ_KEY,
   RIGHT_RAIL_KEY,
   SPEEDS,
   TRACK_TICK_MS,
@@ -21,14 +26,17 @@ import {
   type CatalogSummary,
   type DrawerId,
   type IndexedRecord,
+  type PassAlertRule,
   type RecordMeta
 } from "@/lib/explorer-types";
 import { copy, initialLocale, type Locale } from "@/lib/i18n";
 import {
+  altitudeRangeKm,
   dedupeByNorad,
   isSunSynchronous,
   keplerianSummary,
   launchYear,
+  nextIlluminationTransition,
   objectClass,
   orbitRegime,
   type ColorMode,
@@ -36,12 +44,18 @@ import {
   type PropagatedObject,
   quantizeDown,
   type RendezvousScanHit,
-  sampleOrbitTrack
+  sampleOrbitTrack,
+  sunElevationDeg
 } from "@/lib/orbit";
-import { predictPasses } from "@/lib/passes";
+import { azimuthToCompass, lookAnglesFromEcf, predictPasses, type PassWindow } from "@/lib/passes";
+import { buildCatalogCsv, csvTimestamp, downloadCsv } from "@/lib/export";
+import { buildPassesIcs, downloadIcs, passIcsDescribe } from "@/lib/ics";
+import { lookAnglesAt } from "@/lib/observer";
+import type { PassPlanEntry, PassPlanItem } from "@/lib/passPlan";
 import {
   downloadOmmRecord,
   fallbackCatalogs,
+  formatDateTimeShort,
   initialDrawer,
   localizeCatalogError,
   prefersReducedMotion
@@ -65,10 +79,12 @@ import { ExplorerRail } from "./ExplorerRail";
 import { ExplorerTopBar } from "./ExplorerTopBar";
 import { TimeTimeline } from "./ExplorerTimeline";
 import { StatusPanel, WatchlistPanel } from "./ExplorerPanels";
+import { SkyStage } from "./SkyView";
 import { useCatalogLoader } from "@/hooks/useCatalogLoader";
 import { useExplorerFilters } from "@/hooks/useExplorerFilters";
 import { useExplorerShortcuts } from "@/hooks/useExplorerShortcuts";
 import { useObserverLocation, useRendezvousScan } from "@/hooks/useOrbitAnalysis";
+import { usePassAlerts, type PassAlert } from "@/hooks/usePassAlerts";
 import { usePersistentState } from "@/hooks/usePersistentState";
 import { useMedianEpoch, usePlaybackClock } from "@/hooks/usePlaybackClock";
 import { usePropagationWorker } from "@/hooks/usePropagationWorker";
@@ -80,6 +96,10 @@ import {
   useWatchlistObjects
 } from "@/hooks/useSceneStore";
 import { useExplorerUrlSync } from "@/hooks/useUrlState";
+import { useWatchlistPasses } from "@/hooks/useWatchlistPasses";
+
+/** Well-known targets offered in the search drawer when they are loaded. */
+const QUICK_PICK_NORADS = ["25544", "48274", "20580", "43013", "26407", "41866"];
 
 export default function ExplorerShell() {
   // "zh" is the SSR/hydration snapshot; the browser language is only used as a
@@ -116,7 +136,20 @@ export default function ExplorerShell() {
   const [urlColorMode, setUrlColorMode] = useState<ColorMode | null>(null);
   const [compareNoradId, setCompareNoradId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [passWindowHours, setPassWindowHours] = usePersistentState<number>(PASS_WINDOW_KEY, 48);
+  const [frequencyMhz, setFrequencyMhz] = usePersistentState<string>(RADIO_FREQ_KEY, "");
+  const [nightMode, setNightMode] = usePersistentState<boolean>(NIGHT_MODE_KEY, false);
+  const [alertRule, setAlertRule] = usePersistentState<PassAlertRule>(
+    PASS_ALERTS_KEY,
+    DEFAULT_PASS_ALERT_RULE
+  );
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("default");
+  const [skyView, setSkyView] = useState(false);
+  const [wallMinuteMs, setWallMinuteMs] = useState(() => quantizeDown(Date.now(), 60_000));
   const globeRef = useRef<GlobeSceneHandle>(null);
+  const stageRef = useRef<HTMLElement>(null);
   /** One external data store per explorer; never rebuilt on render. */
   const [store] = useState(() => new SceneStore());
   const selectedIdRef = useRef(selectedId);
@@ -134,6 +167,28 @@ export default function ExplorerShell() {
   }, [locale]);
 
   useEffect(() => {
+    // The timeline wraps onto extra rows as the stage narrows; publish its
+    // live height so the legend and hint sit above it instead of behind it.
+    const stage = stageRef.current;
+    const timeline = stage?.querySelector<HTMLElement>(".timeline");
+    if (!stage || !timeline) return;
+    const sync = () => {
+      stage.style.setProperty("--timeline-height", `${timeline.getBoundingClientRect().height}px`);
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    if (typeof ResizeObserver === "undefined") {
+      return () => window.removeEventListener("resize", sync);
+    }
+    const observer = new ResizeObserver(sync);
+    observer.observe(timeline);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!IS_SNAPSHOT_MODE) return;
     // Data age follows wall time, including while simulation playback is paused.
     const update = () => setDataNowMs(Date.now());
@@ -143,6 +198,31 @@ export default function ExplorerShell() {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", update);
     };
+  }, []);
+
+  useEffect(() => {
+    // Red night-vision palette is a body attribute so portalled tooltips follow.
+    if (nightMode) document.body.dataset.night = "true";
+    else delete document.body.dataset.night;
+    return () => {
+      delete document.body.dataset.night;
+    };
+  }, [nightMode]);
+
+  useEffect(() => {
+    setNotificationPermission(
+      typeof Notification === "undefined" ? "unsupported" : Notification.permission
+    );
+  }, []);
+
+  useEffect(() => {
+    // Upcoming-pass alerts use the real wall clock, not the simulated scene,
+    // and must refresh even while playback is paused.
+    const interval = window.setInterval(
+      () => setWallMinuteMs(quantizeDown(Date.now(), 60_000)),
+      30_000
+    );
+    return () => window.clearInterval(interval);
   }, []);
 
   const toggleWatchlist = (id: string) => {
@@ -174,6 +254,7 @@ export default function ExplorerShell() {
     () =>
       indexedRecords.map((row) => {
         const noradId = String(row.record.NORAD_CAT_ID);
+        const altitude = altitudeRangeKm(row.record);
         return {
           id: noradId,
           name: row.record.OBJECT_NAME,
@@ -185,7 +266,8 @@ export default function ExplorerShell() {
           regime: orbitRegime(row.record),
           inclinationDeg: Number(row.record.INCLINATION),
           isSso: isSunSynchronous(row.record),
-          launchYear: launchYear(row.record)
+          launchYear: launchYear(row.record),
+          meanAltitudeKm: altitude ? (altitude.minKm + altitude.maxKm) / 2 : null
         };
       }),
     [indexedRecords]
@@ -233,6 +315,41 @@ export default function ExplorerShell() {
     [recordByNorad, selectedId]
   );
 
+  // Quick picks shown before the user types: well-known targets when loaded,
+  // otherwise the first few loaded objects so the panel is never a dead end.
+  const searchQuickPicks = useMemo(() => {
+    const picks: Array<{ id: string; name: string }> = [];
+    const seen = new Set<string>();
+    for (const id of QUICK_PICK_NORADS) {
+      const row = recordByNorad.get(id);
+      if (!row || seen.has(id)) continue;
+      seen.add(id);
+      picks.push({ id, name: row.record.OBJECT_NAME });
+      if (picks.length >= 4) break;
+    }
+    if (picks.length === 0) {
+      for (const row of indexedRecords) {
+        const id = String(row.record.NORAD_CAT_ID);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        picks.push({ id, name: row.record.OBJECT_NAME });
+        if (picks.length >= 4) break;
+      }
+    }
+    return picks;
+  }, [indexedRecords, recordByNorad]);
+
+  // Group-mode legend reflects the catalogs actually loaded right now.
+  const legendGroups = useMemo(() => {
+    const groups: Array<{ id: string; label: string; color: string }> = [];
+    for (const catalog of AVAILABLE_CATALOGS) {
+      const loaded = loadedGroups[catalog.id];
+      if (!loaded || loaded.records.length === 0) continue;
+      groups.push({ id: catalog.id, label: catalog.label[locale], color: catalog.color });
+    }
+    return groups;
+  }, [loadedGroups, locale]);
+
   // The worker propagates one tick ahead; the inspector and popup must show
   // the instant on screen, so the selected object is re-propagated here.
   const selectedTelemetry = useSelectedTelemetry(selectedRecord, sceneTime);
@@ -256,6 +373,20 @@ export default function ExplorerShell() {
     [selectedRecord]
   );
 
+  // The next shadow/sunlight crossing changes slowly; a 30 s anchor keeps the
+  // 24 h SGP4 scan off the per-tick path even at 600x playback.
+  const illuminationAnchorMs = quantizeDown(sceneTime.getTime(), 30_000);
+  const nextIllumination = useMemo(
+    () =>
+      selectedRecord
+        ? nextIlluminationTransition(selectedRecord.record, new Date(illuminationAnchorMs), {
+            windowHours: 24,
+            stepSeconds: 30
+          })
+        : null,
+    [selectedRecord, illuminationAnchorMs]
+  );
+
   const compareRecord = compareNoradId ? recordByNorad.get(compareNoradId) ?? null : null;
   const secondaryTrack = useMemo(
     () => (compareRecord ? sampleOrbitTrack(compareRecord.record, new Date(trackAnchorMs), compareRecord.groupId) : []),
@@ -274,18 +405,40 @@ export default function ExplorerShell() {
   const observerState = useObserverLocation(t.locationUnavailable);
   const { observerLat, observerLon, minElevationDeg, observer } = observerState;
 
+  // Topocentric look angles for the selected object at the instant on screen.
+  const selectedLookAngles = useMemo(() => {
+    const source = selectedTelemetry ?? selectedObject;
+    return source ? lookAnglesFromEcf(observer, source.positionKm) : null;
+  }, [observer, selectedObject, selectedTelemetry]);
+
+  // Same look plus range rate / sunlight for the radio Doppler and visibility rows.
+  const selectedObserverLook = useMemo(
+    () => (selectedRecord ? lookAnglesAt(selectedRecord.record, observer, sceneTime) : null),
+    [observer, sceneTime, selectedRecord]
+  );
+
+  // Observer sky darkness follows the same coarse minute anchor as passes.
+  const observerSunElevationDeg = useMemo(
+    () => sunElevationDeg(observer, new Date(passesAnchorMs)),
+    [observer, passesAnchorMs]
+  );
+
   const passesVisible = activeDrawer === "analysis" && analysisTab === "passes";
   const passes = useMemo(() => {
-    // A 48 h sweep is only useful while its results are visible. In particular,
+    // A pass sweep is only useful while its results are visible. In particular,
     // accelerated playback crosses the scene-time minute grid every real tick.
     if (!passesVisible || !selectedRecord) return [];
     return predictPasses(
       selectedRecord.record,
-      { latitudeDeg: observerLat, longitudeDeg: observerLon },
+      observer,
       new Date(passesAnchorMs),
-      { windowHours: 48, minElevationDeg, maxResults: 6 }
+      {
+        windowHours: passWindowHours,
+        minElevationDeg,
+        maxResults: passWindowHours > 48 ? 12 : 6
+      }
     );
-  }, [minElevationDeg, observerLat, observerLon, passesAnchorMs, passesVisible, selectedRecord]);
+  }, [minElevationDeg, observer, passesAnchorMs, passesVisible, passWindowHours, selectedRecord]);
 
   const rendezvousVisible = activeDrawer === "analysis" && analysisTab === "rendezvous";
   const scan = useRendezvousScan({
@@ -293,9 +446,140 @@ export default function ExplorerShell() {
     workerNonce, recordsVersionRef, sceneTimeRef
   });
 
+  // Watchlist pass planner: only watched records cross to its worker, and only
+  // while the watchlist is open or pass alerts are switched on. Anchored to the
+  // real wall clock so alerts line up with notifications.
+  const watchlistEntries = useMemo(() => {
+    const entries: PassPlanEntry[] = [];
+    for (const id of watchlist) {
+      const row = recordByNorad.get(id);
+      if (row) entries.push({ id, name: row.record.OBJECT_NAME, record: row.record });
+    }
+    return entries;
+  }, [recordByNorad, watchlist]);
+  const watchlistPassesEnabled = activeDrawer === "watchlist" || alertRule.enabled;
+  const {
+    items: watchlistPasses,
+    loading: watchlistPassesLoading,
+    error: watchlistPassesError
+  } = useWatchlistPasses({
+    entries: watchlistEntries,
+    observer,
+    enabled: watchlistPassesEnabled,
+    anchorMs: wallMinuteMs,
+    windowHours: 24,
+    minElevationDeg,
+    visibleOnly: true
+  });
+
+  const notifyPassAlert = useCallback(
+    (alert: PassAlert) => {
+      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      const start = alert.pass.visibleStartAt ?? alert.pass.startAt;
+      const body = `${formatDateTimeShort(start)} · ${Math.round(alert.pass.peakElevationDeg)}° · ${azimuthToCompass(alert.pass.startAzimuthDeg)}`;
+      try {
+        new Notification(`${alert.name} · ${t.passAlertTitle}`, { body, tag: alert.key });
+      } catch {
+        // Some browsers throw when notifications are blocked at the OS level.
+      }
+    },
+    [t]
+  );
+
+  const { activeAlert, dismissAlert } = usePassAlerts({
+    enabled: alertRule.enabled,
+    leadMinutes: alertRule.leadMinutes,
+    items: watchlistPasses,
+    onNotify: notifyPassAlert
+  });
+
+  const handleToggleAlerts = useCallback(() => {
+    const next = !alertRule.enabled;
+    if (next && typeof Notification !== "undefined") {
+      if (Notification.permission === "default") {
+        void Notification.requestPermission()
+          .then((permission) => setNotificationPermission(permission))
+          .catch(() => setNotificationPermission("denied"));
+      } else {
+        setNotificationPermission(Notification.permission);
+      }
+    }
+    setAlertRule({ ...alertRule, enabled: next });
+  }, [alertRule, setAlertRule]);
+
+  const handleLeadMinutesChange = useCallback(
+    (leadMinutes: number) => setAlertRule({ ...alertRule, leadMinutes }),
+    [alertRule, setAlertRule]
+  );
+
+  const jumpToPass = useCallback(
+    (id: string, pass: PassWindow) => {
+      const peakMs = Date.parse(pass.peakAt);
+      if (Number.isFinite(peakMs)) setExactTime(new Date(peakMs));
+      setSelectedId(id);
+      focusAfterNextSnapshot(id);
+    },
+    [focusAfterNextSnapshot, setExactTime]
+  );
+
+  const handleJumpToSelectedPass = useCallback(
+    (pass: PassWindow) => {
+      const id = selectedIdRef.current;
+      if (id) jumpToPass(id, pass);
+    },
+    [jumpToPass]
+  );
+
+  const handleJumpToWatchlistPass = useCallback(
+    (item: PassPlanItem) => jumpToPass(item.id, item.pass),
+    [jumpToPass]
+  );
+
+  const exportWatchlistIcs = useCallback(() => {
+    if (watchlistPasses.length === 0) return;
+    const events = watchlistPasses.map((item) => ({
+      objectName: item.name,
+      noradId: item.id,
+      pass: item.pass
+    }));
+    downloadIcs(
+      `orbital-field-watchlist-${csvTimestamp()}.ics`,
+      buildPassesIcs(events, {
+        calendarName: `${t.watchlist} · ${t.appName}`,
+        alarmMinutes: alertRule.leadMinutes || 10,
+        describe: (event) => passIcsDescribe(t, event),
+        location: `${observerLat.toFixed(4)}, ${observerLon.toFixed(4)}`
+      })
+    );
+  }, [alertRule.leadMinutes, observerLat, observerLon, t, watchlistPasses]);
+
+  const handleFindLaunch = useCallback(
+    (designator: string) => {
+      setQuery(designator);
+      setActiveDrawer("search");
+    },
+    [setActiveDrawer, setQuery]
+  );
+
+  const toggleNightMode = useCallback(() => setNightMode((value) => !value), [setNightMode]);
+  const toggleSkyView = useCallback(() => setSkyView((value) => !value), []);
+
   const handleScreenshot = () => {
     globeRef.current?.takeScreenshot();
   };
+
+  const exportVisibleCsv = useCallback(() => {
+    // Both getters read the same snapshot synchronously; the pooled views are
+    // consumed into CSV text before any later reply can mutate them.
+    const objects = store.getVisibleObjects();
+    const meta = store.getVisibleMeta();
+    const labels = new Map(AVAILABLE_CATALOGS.map((catalog) => [catalog.id, catalog.label[locale]]));
+    const csv = buildCatalogCsv(
+      objects.map((object, index) => ({ object, meta: meta[index] })),
+      { groupLabel: (id) => labels.get(id) ?? id }
+    );
+    downloadCsv(`orbital-field-visible-${csvTimestamp()}.csv`, csv);
+  }, [store, locale]);
 
   const handleSelectAndFocus = useCallback((id: string) => {
     setSelectedId(id);
@@ -480,11 +764,17 @@ export default function ExplorerShell() {
               onQueryChange={setQuery}
               results={searchResults}
               onSelect={handleSelectAndFocus}
+              quickPicks={searchQuickPicks}
             />
           ) : null}
 
           {activeDrawer === "filters" ? (
-            <FilterDrawer t={t} filters={filters} />
+            <FilterDrawer
+              t={t}
+              filters={filters}
+              visibleCount={counts.visibleCount}
+              indexedCount={indexedRecords.length}
+            />
           ) : null}
 
           {activeDrawer === "analysis" ? (
@@ -502,6 +792,14 @@ export default function ExplorerShell() {
               selectedId={selectedId}
               onSelect={handleSelectAndFocus}
               passes={passes}
+              observerSunElevationDeg={observerSunElevationDeg}
+              locale={locale}
+              store={store}
+              sceneTime={sceneTime}
+              passWindowHours={passWindowHours}
+              onPassWindowHoursChange={setPassWindowHours}
+              onJumpToPass={handleJumpToSelectedPass}
+              frequencyMhz={frequencyMhz}
             />
           ) : null}
 
@@ -513,6 +811,15 @@ export default function ExplorerShell() {
               selectedId={selectedId}
               onSelect={handleSelectAndFocus}
               onToggleWatchlist={toggleWatchlist}
+              upcomingPasses={watchlistPasses}
+              upcomingLoading={watchlistPassesLoading}
+              upcomingError={watchlistPassesError}
+              alertRule={alertRule}
+              notificationPermission={notificationPermission}
+              onToggleAlerts={handleToggleAlerts}
+              onLeadMinutesChange={handleLeadMinutesChange}
+              onJumpToPass={handleJumpToWatchlistPass}
+              onExportPassesIcs={exportWatchlistIcs}
             />
           ) : null}
 
@@ -523,6 +830,7 @@ export default function ExplorerShell() {
               loadedGroups={loadedGroups}
               loadErrors={loadErrors}
               dataNowMs={dataNowMs}
+              records={recordMeta}
             />
           ) : null}
 
@@ -540,12 +848,16 @@ export default function ExplorerShell() {
               onToggleLocale={toggleLocale}
               onResetLayout={resetLayout}
               getShareUrl={getShareUrl}
+              visibleCount={counts.visibleCount}
+              onExportCsv={exportVisibleCsv}
+              nightMode={nightMode}
+              onToggleNightMode={toggleNightMode}
             />
           ) : null}
         </ExplorerDrawer>
       ) : null}
 
-      <section className="stage">
+      <section className={clsx("stage", skyView && "sky-mode")} ref={stageRef}>
         <ExplorerTopBar
           t={t}
           store={store}
@@ -557,7 +869,46 @@ export default function ExplorerShell() {
           onToggleLocale={toggleLocale}
           onRefresh={refreshCatalogs}
           onResetView={resetView}
+          skyView={skyView}
+          onToggleSkyView={toggleSkyView}
         />
+
+        {activeAlert ? (
+          <div className="pass-alert" role="alert">
+            <span className="pass-alert-dot" aria-hidden />
+            <div className="pass-alert-text">
+              <strong>
+                {activeAlert.name} · {t.passAlertTitle}
+              </strong>
+              <small>
+                {formatDateTimeShort(
+                  activeAlert.pass.visibleStartAt ?? activeAlert.pass.startAt
+                )}{" "}
+                · {Math.round(activeAlert.pass.peakElevationDeg)}° ·{" "}
+                {azimuthToCompass(activeAlert.pass.startAzimuthDeg)}
+              </small>
+            </div>
+            <button
+              className="mini-button"
+              type="button"
+              onClick={() => {
+                jumpToPass(activeAlert.id, activeAlert.pass);
+                dismissAlert();
+              }}
+            >
+              {t.jumpToPass}
+            </button>
+            <button
+              className="icon-button compact"
+              type="button"
+              onClick={dismissAlert}
+              aria-label={t.close}
+              title={t.close}
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
 
         <GlobeScene
           ref={globeRef}
@@ -578,6 +929,18 @@ export default function ExplorerShell() {
           selectedTelemetry={selectedTelemetry}
           selectedPeriodMin={selectedKeplerian?.periodMinutes ?? null}
         />
+
+        {skyView ? (
+          <SkyStage
+            t={t}
+            store={store}
+            observer={observer}
+            sceneTime={sceneTime}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onClose={() => setSkyView(false)}
+          />
+        ) : null}
 
         {showDataError ? (
           <div className="data-alert" role="alert">
@@ -603,6 +966,7 @@ export default function ExplorerShell() {
           colorMode={effectiveColorMode}
           onColorModeChange={chooseColorMode}
           hasSecondaryTrack={secondaryTrack.length > 0}
+          groups={legendGroups}
         />
 
         {showInitialLoading ? (
@@ -655,6 +1019,12 @@ export default function ExplorerShell() {
         onToggleWatchlist={toggleWatchlist}
         onExportOmm={exportSelectedOmm}
         onFocusSelected={handleSelectAndFocus}
+        nextIllumination={nextIllumination}
+        lookAngles={selectedLookAngles}
+        observerLook={selectedObserverLook}
+        frequencyMhz={frequencyMhz}
+        onFrequencyChange={setFrequencyMhz}
+        onFindLaunch={handleFindLaunch}
       />
     </main>
   );

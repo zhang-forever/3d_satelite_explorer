@@ -82,6 +82,14 @@ export type EciState = {
   velocityKmS: { x: number; y: number; z: number };
 };
 
+/** Next crossing between sunlight and Earth's shadow for one object. */
+export type IlluminationTransition = {
+  /** ISO instant of the crossing. */
+  at: string;
+  /** True for sunlight -> shadow, false for shadow -> sunlight. */
+  enteringShadow: boolean;
+};
+
 export type RendezvousResult = {
   primaryId: string;
   secondaryId: string;
@@ -98,6 +106,8 @@ export type RendezvousScanHit = {
   noradId: string;
   name: string;
   groupId: string;
+  /** Object class derived from the record name (optional for old fixtures). */
+  objectType?: ObjectClass;
   closestAt: string;
   missDistanceKm: number;
   relativeSpeedKmS: number;

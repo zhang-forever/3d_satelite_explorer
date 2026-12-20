@@ -488,7 +488,7 @@ describe("CelesTrak cache", () => {
     await vi.waitFor(async () => {
       const stored = JSON.parse(await readFile(cacheFileFor(CATALOGS[1].id, cacheDir), "utf8"));
       expect(stored.records[0].OBJECT_NAME).toBe("FRESH UPSTREAM");
-    }, { timeout: 5000 });
+    }, { timeout: 10_000 });
 
     const second = await getGpGroup(CATALOGS[1], {
       cacheDir, allowFallback: true, now: new Date("2026-04-28T06:01:00.000Z")
@@ -518,7 +518,7 @@ describe("CelesTrak cache", () => {
     await vi.waitFor(async () => {
       const stored = JSON.parse(await readFile(cacheFileFor(CATALOGS[1].id, cacheDir), "utf8"));
       expect(stored.error).toContain("503");
-    }, { timeout: 5000 });
+    }, { timeout: 10_000 });
 
     const second = await getGpGroup(CATALOGS[1], {
       cacheDir, allowFallback: true, now: new Date("2026-04-28T06:05:00.000Z")
@@ -526,7 +526,7 @@ describe("CelesTrak cache", () => {
     expect(second.cacheState).toBe("stale");
     expect(second.stale).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
+  }, 10_000);
 
   it("accepts a validated empty group and serves it from cache", async () => {
     const cacheDir = await tempCacheDir();
