@@ -46,7 +46,7 @@
 - **Eclipse shading** dims objects inside Earth's shadow, and a day/night terminator great circle is drawn from the Sun's sub-solar point.
 - Click any object to select it (GPU raycasting). The camera auto-rotates with damped `OrbitControls`.
 - The selected object gets an inertial **orbit track**, a **ground track**, a **footprint** coverage circle, and a highlight ring.
-- **Sky view overlay** (top-bar eye button) replaces the globe with a ground-level all-sky dome built from the live store positions — no extra propagation.
+- **Sky view overlay** (top-bar eye button) replaces the globe with a ground-level all-sky dome built from the live store positions — no extra propagation. The dome also marks the **Sun and Moon** (with illumination percentage) from a low-precision ephemeris.
 
 **📡 Live Data & Catalogs**
 - 18 color-coded CelesTrak groups: Active, Stations, Last 30 days, Starlink, OneWeb, Planet, GPS, GLONASS, Galileo, BeiDou, Weather, Science, GEO, three debris clouds (COSMOS 2251 / IRIDIUM 33 / Fengyun-1C), Potential Decays, and the GEO Protected Zone.
@@ -64,8 +64,9 @@
 **🛸 Orbit Analysis**
 - **Rendezvous scan** — compares the selected primary against every loaded object within a chosen window (6–72 h) and miss distance (5–200 km), reporting closest approach, miss distance, relative speed, current separation and sub-point. Results can be narrowed to a secondary class **before the worker sweep** (payload / debris / rocket / unknown), sorted by miss distance, time, relative speed or current range, text-filtered, and exported to CSV.
 - **Pass prediction** — 24 h / 48 h / 7-day passes for the observer: manual lat/lon, browser geolocation, persisted coordinates, or an offline 30-city **place preset**; minimum-elevation and visible-only filters; rise/peak/set azimuths, peak elevation, duration, sun elevation at peak, polar sky plot, jump-to-pass, CSV export and **`.ics` calendar export with a 10-minute alarm**.
+- **Tonight's bright passes** — a dedicated tab replays the next 24 h of visible passes for curated bright objects (ISS, CSS, Hubble, BlueWalker 3, …) and watchlist targets, ranked with estimated peak apparent magnitude from a Lambertian phase model (Heavens-Above standard-magnitude convention), brightness threshold filter, jump-to-pass and `.ics` export.
 - **Sky now** analysis tab — all-sky dome plus elevation-sorted list of everything above the observer's horizon from live store positions, with min-elevation and visible-only filters.
-- **Observer view** in the inspector — azimuth, elevation, slant range, range rate, horizon status, observer sun elevation, and radio **Doppler shift / shifted frequency** for a persisted carrier frequency (MHz). Pass rows also show rise/peak/set Doppler when a frequency is set.
+- **Observer view** in the inspector — azimuth, elevation, slant range, range rate, horizon status, observer sun elevation, estimated magnitude, SATCAT catalog record (owner, launch date/site, RCS, operational status, decay), SatNOGS **radio transmitter presets** (click to fill frequency/mode), and radio **Doppler shift / shifted frequency** for a persisted carrier frequency (MHz). Pass rows also show rise/peak/set Doppler when a frequency is set.
 - **Next sun/shadow crossing** — bisects the next 50 % sunlight/shadow transition within 24 h using the renderer's conical shadow model.
 - **Same launch** — a button on the selected object searches every catalog for the same international designator prefix (e.g. `1998-067`).
 
@@ -73,7 +74,8 @@
 - **Watchlist** — starred objects persisted in `localStorage`, plus upcoming visible passes in the next 24 h computed in a dedicated worker. Optional **pass alerts** (5–30 min lead time) show an in-page banner and, with permission, a browser notification; alerts fire while the page is open, and the `.ics` export covers closed-page reminders.
 - **Exports** — OMM JSON, currently visible catalog CSV, predicted-pass CSV, conjunction CSV, and `.ics` calendars for selected passes or watchlist passes (formula-injection guarded CSV with UTF-8 BOM).
 - **Catalog overview** on the data-status page — counts by class and regime, an altitude-band histogram, and the largest loaded groups.
-- **Red night mode** (Tools) for dark-adapted observing, and **fullscreen** toggle.
+- **Black / amber control-room theme** (default), with a **red night mode** (Tools) for dark-adapted observing and a **fullscreen** toggle.
+- **Installable PWA** — web app manifest, generated icons, and a service worker that caches the app shell plus the latest snapshot data for offline use.
 - Bilingual UI (中文 / English), auto-detected from browser, toggleable.
 - Shareable URL state (selection, time, speed, filters, observer, loaded catalogs, colour mode) and a session screenshot button.
 - Collapsible side rails and panels.
@@ -202,6 +204,7 @@ ipconfig
 | `npm run verify:runtime` | Headless-browser check: hydration errors, 4xx assets, console output |
 | `npm run verify:smoke` | Headless-browser smoke test: frame pacing + screenshot |
 | `npm run cache:resume -- active` | Clear a reviewed source error while preserving records; restart afterward |
+| `npm run data:enrichment` | Refresh SATCAT metadata and SatNOGS transmitter presets in `public/data/` |
 
 > Both `verify:*` scripts target a **running** server (default `http://localhost:3123`; override with `TARGET_URL`) and drive system Chrome through Playwright. Failures return a nonzero exit code. Set `BROWSER_CHANNEL=msedge` to use Edge. `VERIFY_GP_FIXTURE` checks browser behavior against local test data; it does not verify the live data source.
 
@@ -215,14 +218,16 @@ src/
       gp/route.ts         # per-group GP/OMM fetch (cached)
       health/route.ts     # cache permissions + source status, without downloads
     layout.tsx            # root layout & metadata
+    manifest.ts           # PWA web app manifest
     page.tsx              # renders <ExplorerShell />
     globals.css           # entry stylesheet; imports src/app/styles/*
     icon.svg              # favicon
     styles/               # base.css, panels.css, stage.css, features.css,
-                          # redesign.css (glass mission-control visual layer)
-  components/             # 14 components: shell, drawers, panels, analysis
-                          # pages, timeline, sky dome, observer fields,
-                          # TLE/OMM import, polar sky plot, error boundary
+                          # redesign.css (black/amber mission-control visual layer)
+  components/             # 17 components: shell, drawers, panels, analysis
+                          # pages, Tonight planner, timeline, sky dome, observer
+                          # fields, TLE/OMM import, polar sky plot, PWA register,
+                          # error boundary
     GlobeScene.tsx        # Three.js canvas and render loop
     ObserverFields.tsx    # city presets + lat/lon + geolocation controls
     SkyView.tsx           # all-sky dome ("Sky now" tab + stage overlay)
@@ -230,26 +235,29 @@ src/
                           # GlobeCards, instancing, modelAssets (lazy GLB),
                           # modelParts, models, overlays, picking, runtime,
                           # storePack (store → GPU)
-  hooks/                  # 11 hooks: catalog loader, filters, shortcuts,
-                          # orbit analysis, pass alerts, persistence,
+  hooks/                  # 12 hooks: catalog loader, enrichment, filters,
+                          # shortcuts, orbit analysis, pass alerts, persistence,
                           # playback clock, propagation worker, scene store,
                           # URL state, watchlist pass planner
-  lib/                    # 23 modules: orbit-{types,elements,propagate,analyze},
+  lib/                    # 27 modules: orbit-{types,elements,propagate,analyze},
                           # motion, sceneStore, tle, catalogs, celestrakCache,
                           # dataAccess, passes, propagationWorker, i18n,
                           # explorer-types (shared types + constants),
                           # explorer-utils (formatters, API helpers, browser probes),
                           # export (CSV builders + download), insights,
                           # observer (look angles + Doppler), places, ics
-                          # (calendar export), passPlan + passPlanWorker
+                          # (calendar export), passPlan + passPlanWorker,
+                          # ephemeris (Sun/Moon), magnitude (bright-pass model),
+                          # enrichment + enrichmentFormat (SATCAT/transmitters)
 project/                  # repository support files (not shipped)
   config/                 # eslint and vitest configuration
   docs/                   # guides, release records, README screenshot,
                           # feature-survey.md (peer survey + gap analysis)
   scripts/                # build / data / runtime scripts
-  tests/                  # 27 Vitest suites + setup.ts
+  tests/                  # 33 Vitest suites + setup.ts
 public/                   # Earth textures (WebP), models/ (GLBs + NOTICE.md),
-                          # draco/ (lazy decoder), data/ (snapshots, ignored)
+                          # draco/ (lazy decoder), icons/ + sw.js (PWA),
+                          # data/ (snapshots ignored; SATCAT + transmitter JSONs)
 ```
 
 ### How It Works
@@ -279,7 +287,7 @@ public/                   # Earth textures (WebP), models/ (GLBs + NOTICE.md),
 
 ### Data & Attribution
 
-Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Kelso). Please review and respect CelesTrak's usage guidelines. Earth textures (`public/textures/*.webp`) are WebP derivatives of the public Three.js example assets from `threejs.org/examples/textures/planets/`, plus NASA's public-domain Black Marble night lights. 3D model credits and licences are listed in [`public/models/NOTICE.md`](public/models/NOTICE.md): NASA 3D Resources (not subject to US copyright; credit NASA, no endorsement implied) and `Flowm/satvis-3d-models` (MIT © 2018 Florian Mauracher).
+Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Kelso). Please review and respect CelesTrak's usage guidelines. Earth textures (`public/textures/*.webp`) are WebP derivatives of the public Three.js example assets from `threejs.org/examples/textures/planets/`, plus NASA's public-domain Black Marble night lights. 3D model credits and licences are listed in [`public/models/NOTICE.md`](public/models/NOTICE.md): NASA 3D Resources (not subject to US copyright; credit NASA, no endorsement implied) and `Flowm/satvis-3d-models` (MIT © 2018 Florian Mauracher). Satellite catalog metadata comes from CelesTrak's public SATCAT table; radio transmitter presets come from the [SatNOGS DB](https://db.satnogs.org/) API (amateur-radio community data, provided as-is).
 
 `public/textures/earth_night_2048.webp` is NASA's **Black Marble 2016** night-lights composite (NASA Earth Observatory, public domain), sourced from the 1 km [Black Marble 2016 image](https://commons.wikimedia.org/wiki/File:BlackMarble20161km.jpg) and downscaled to 2048×1024.
 
@@ -299,7 +307,7 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 - **地影遮蔽**：处于地球阴影中的物体自动变暗，并根据太阳直下点绘制昼夜分界的大圆。
 - 点击任意物体即可选中（GPU 射线拾取）；相机自动旋转，`OrbitControls` 带阻尼。
 - 选中物体后显示惯性系轨道线、星下点轨迹、地面覆盖圈和高亮环。
-- **天空视图叠加层**（顶栏眼睛按钮）用基于实时场景位置的地面仰视全天穹顶替换地球视图，无需额外传播计算。
+- **天空视图叠加层**（顶栏眼睛按钮）用基于实时场景位置的地面仰视全天穹顶替换地球视图，无需额外传播计算；穹顶上还会标注**太阳与月亮**（含月面照明百分比），由低精度星历计算。
 
 **📡 实时数据与目录**
 - 18 个带配色的 CelesTrak 分组：活跃物体、空间站、近 30 天、Starlink、OneWeb、Planet、GPS、GLONASS、Galileo、北斗、气象、科学、地球同步、三个碎片云（COSMOS 2251 / IRIDIUM 33 / 风云一号 C）、潜在再入，以及 GEO 保护区。
@@ -317,8 +325,9 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 **🛸 轨道分析**
 - **交会扫描**：在 6–72 小时窗口、5–200 km 阈值内比对主目标与全部已加载物体，输出最近接近时刻、最近距离、相对速度、当前距离与星下点。可在 Worker 扫描前按副目标类型（载荷 / 碎片 / 火箭体 / 未知）过滤，结果支持按距离、时刻、相对速度或当前距离排序、按名称/NORAD 文本筛选，并导出 CSV。
 - **过境预测**：24 小时 / 48 小时 / 7 天过境表，支持手动经纬度、浏览器定位、本地记忆坐标或 30 个城市的离线**地点预设**；最低仰角与仅可目视筛选；升起/最高/落下方位、最高仰角、持续时长、最高点太阳高度、极坐标天空图、跳转到过境、CSV 导出，以及带 10 分钟提醒的 **`.ics` 日历导出**。
+- **今晚亮星过境**：独立页签重放未来 24 小时内精选亮目标（国际空间站、中国空间站、哈勃、蓝行者 3 号等）与关注目标的可见过境，按朗伯相位模型（Heavens-Above 标准星等约定）估算最高点视星等并排序，支持亮度阈值筛选、跳转到过境与 `.ics` 导出。
 - **头顶天空（Sky now）**分析页：基于实时场景位置的全天穹顶与按仰角排序的列表，支持最低仰角与只看可目视物体。
-- **观测者视角**（检查器）：方位角、仰角、斜距、距离变化率、地平线状态、观测点太阳高度，以及输入并记住无线电频率（MHz）后的**多普勒频移**与偏移后频率；设置频率后过境展开行也会显示升起/最高/落下的多普勒值。
+- **观测者视角**（检查器）：方位角、仰角、斜距、距离变化率、地平线状态、观测点太阳高度、估算星等、SATCAT 目录档案（所有者、发射日期/场址、雷达截面积、运行状态、再入日期）、SatNOGS **无线电发射机预设**（点选自动填入频率/模式），以及输入并记住无线电频率（MHz）后的**多普勒频移**与偏移后频率；设置频率后过境展开行也会显示升起/最高/落下的多普勒值。
 - **下次光影变化**：用与渲染一致的锥形地影模型，二分求出未来 24 小时内下一次 50% 光照/阴影转换时刻。
 - **同次发射**：选中物体上的按钮按国际编号前缀（如 `1998-067`）检索全部已加载目录。
 
@@ -326,7 +335,8 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 - **关注列表**：星标物体保存在 `localStorage`；关注列表抽屉展示未来 24 小时可见过境（独立 Worker 计算）。可选**过境提醒**（提前 5–30 分钟），同时显示页内横幅并在授权后发送浏览器通知；页面需保持打开，关闭后的提醒由 `.ics` 日历承担。
 - **导出**：OMM JSON、当前可见目录 CSV、过境 CSV、交会 CSV，以及选中目标或关注列表过境的 `.ics` 日历（CSV 带公式注入防护与 UTF-8 BOM）。
 - **目录概览**：数据状态页展示按类型/轨道类型的计数、高度分布直方图与最大分组。
-- **红光夜视模式**（工具页，适合暗适应观测）与**全屏**开关。
+- **黑色 / 琥珀色任务控制台风格**（默认），工具页提供适合暗适应观测的**红光夜视模式**，以及**全屏**开关。
+- **可安装 PWA**：Web App Manifest、生成图标与 Service Worker，离线缓存应用外壳与最新快照数据。
 - 中英双语界面，根据浏览器自动识别，可手动切换。
 - 可分享 URL 状态（选中目标、时间、倍速、筛选、观测点、已加载分组、着色方式）与截图按钮。
 - 可折叠的侧栏与面板。
@@ -429,6 +439,7 @@ ipconfig
 | `npm run verify:runtime` | 无头浏览器检查：hydration 错误、404 资源、控制台输出 |
 | `npm run verify:smoke` | 无头浏览器冒烟测试：帧率 + 截图 |
 | `npm run cache:resume -- active` | 排查后清除上游错误并保留数据，随后重启服务 |
+| `npm run data:enrichment` | 刷新 `public/data/` 中的 SATCAT 元数据与 SatNOGS 发射机预设 |
 
 > 两个 `verify:*` 脚本都需要**先启动服务器**（默认 `http://localhost:3123`，可用 `TARGET_URL` 覆盖），并通过 Playwright 驱动系统 Chrome；失败时返回非零退出码。设置 `BROWSER_CHANNEL=msedge` 可改用 Edge。`VERIFY_GP_FIXTURE` 用本地数据检查浏览器链路，不能证明真实数据源可用。
 
@@ -442,13 +453,15 @@ src/
       gp/route.ts         # 按分组拉取 GP/OMM（带缓存）
       health/route.ts     # 缓存权限与源状态，探针不会下载数据
     layout.tsx            # 根布局与元数据
+    manifest.ts           # PWA Web App Manifest
     page.tsx              # 渲染 <ExplorerShell />
     globals.css           # 样式入口，引入 src/app/styles/*
     icon.svg              # 站点图标
     styles/               # base.css、panels.css、stage.css、features.css、
-                          # redesign.css（玻璃拟态任务控制台视觉层）
-  components/             # 14 个组件：外壳、抽屉、面板、分析页、时间轴、
-                          # 天空穹顶、观测点输入、TLE/OMM 导入、天空图等
+                          # redesign.css（黑/琥珀任务控制台视觉层）
+  components/             # 17 个组件：外壳、抽屉、面板、分析页、今晚亮星
+                          # 过境、时间轴、天空穹顶、观测点输入、TLE/OMM 导入、
+                          # 天空图、PWA 注册等
     GlobeScene.tsx        # Three.js 画布与渲染循环
     ObserverFields.tsx    # 城市预设 + 经纬度 + 定位控件
     SkyView.tsx           # 全天穹顶（「头顶天空」页签 + 舞台叠加层）
@@ -456,25 +469,28 @@ src/
                           # GlobeCards、instancing、modelAssets（懒加载 GLB）、
                           # modelParts、models、overlays、picking、runtime、
                           # storePack（store → GPU）
-  hooks/                  # 11 个 hook：目录加载、筛选、快捷键、轨道分析、
-                          # 过境提醒、持久化、播放时钟、传播 Worker、
+  hooks/                  # 12 个 hook：目录加载、元数据补充、筛选、快捷键、
+                          # 轨道分析、过境提醒、持久化、播放时钟、传播 Worker、
                           # 场景 store、URL 状态、关注列表过境规划
-  lib/                    # 23 个模块：orbit-{types,elements,propagate,analyze}、
+  lib/                    # 27 个模块：orbit-{types,elements,propagate,analyze}、
                           # motion、sceneStore、tle、catalogs、celestrakCache、
                           # dataAccess、passes、propagationWorker、i18n、
                           # explorer-types（共享类型与常量）、
                           # explorer-utils（格式化、API 辅助、浏览器探测）、
                           # export（CSV 构建与下载）、insights、observer
                           # （观测视角 + 多普勒）、places、ics（日历导出）、
-                          # passPlan + passPlanWorker
+                          # passPlan + passPlanWorker、ephemeris（日月星历）、
+                          # magnitude（亮度过境模型）、enrichment +
+                          # enrichmentFormat（SATCAT / 发射机）
 project/                  # 仓库辅助文件（不随应用发布）
   config/                 # eslint 与 vitest 配置
   docs/                   # 指南、发布记录、README 截图、
                           # feature-survey.md（竞品调研与差距分析）
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 27 个 Vitest 套件 + setup.ts
+  tests/                  # 33 个 Vitest 套件 + setup.ts
 public/                   # 地球贴图（WebP）、models/（GLB + NOTICE.md）、
-                          # draco/（懒加载解码器）、data/（快照，已忽略）
+                          # draco/（懒加载解码器）、icons/ + sw.js（PWA）、
+                          # data/（快照已忽略；SATCAT 与发射机 JSON）
 ```
 
 ### 工作原理
@@ -488,7 +504,7 @@ public/                   # 地球贴图（WebP）、models/（GLB + NOTICE.md�
 
 ### 数据与署名
 
-轨道数据来自 **[CelesTrak](https://celestrak.org/)**（Dr. T.S. Kelso）。请阅读并遵守 CelesTrak 的使用条款。地球贴图（`public/textures/*.webp`）是 Three.js 官方示例公开素材（`threejs.org/examples/textures/planets/`）的 WebP 版本，并叠加 NASA 公有领域的 Black Marble 夜间灯光。3D 模型的署名与许可见 [`public/models/NOTICE.md`](public/models/NOTICE.md)：NASA 3D Resources（不受美国版权限制，署名 NASA，不暗示 NASA 背书）与 `Flowm/satvis-3d-models`（MIT © 2018 Florian Mauracher）。
+轨道数据来自 **[CelesTrak](https://celestrak.org/)**（Dr. T.S. Kelso）。请阅读并遵守 CelesTrak 的使用条款。地球贴图（`public/textures/*.webp`）是 Three.js 官方示例公开素材（`threejs.org/examples/textures/planets/`）的 WebP 版本，并叠加 NASA 公有领域的 Black Marble 夜间灯光。3D 模型的署名与许可见 [`public/models/NOTICE.md`](public/models/NOTICE.md)：NASA 3D Resources（不受美国版权限制，署名 NASA，不暗示 NASA 背书）与 `Flowm/satvis-3d-models`（MIT © 2018 Florian Mauracher）。 卫星目录档案来自 CelesTrak 公开 SATCAT 表；无线电发射机预设来自 [SatNOGS DB](https://db.satnogs.org/) API（业余无线电社区数据，按现状提供）。
 
 ---
 

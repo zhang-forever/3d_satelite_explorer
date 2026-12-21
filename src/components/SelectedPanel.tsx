@@ -36,8 +36,17 @@ import {
   formatDateTimeShort,
   formatNumber
 } from "@/lib/explorer-utils";
-import type { Copy } from "@/lib/i18n";
+import type { Copy, Locale } from "@/lib/i18n";
 import type { CollapsiblePanelId } from "@/lib/explorer-types";
+import type { RadioTransmitter, SatcatEntry } from "@/lib/enrichment";
+import {
+  formatLaunchSite,
+  formatMHz,
+  formatOpsStatus,
+  formatOwner,
+  formatRcs
+} from "@/lib/enrichmentFormat";
+import { formatMagnitude, type MagnitudeEstimate } from "@/lib/magnitude";
 
 import { PanelSection } from "./ExplorerChrome";
 
@@ -70,6 +79,13 @@ export type SelectedPanelProps = {
   onFrequencyChange?: (value: string) => void;
   /** Filter the globe to every loaded object from the same launch. */
   onFindLaunch?: (designator: string) => void;
+  locale?: Locale;
+  /** SATCAT catalogue metadata for the selected object, when available. */
+  satcat?: SatcatEntry | null;
+  /** Active amateur-radio transmitters for the selected object. */
+  transmitters?: RadioTransmitter[];
+  /** Estimated apparent magnitude (curated notable objects only). */
+  magnitude?: MagnitudeEstimate | null;
 };
 
 export function SelectedPanel({
@@ -89,7 +105,11 @@ export function SelectedPanel({
   observerLook = null,
   frequencyMhz = "",
   onFrequencyChange,
-  onFindLaunch
+  onFindLaunch,
+  locale = "zh",
+  satcat = null,
+  transmitters = [],
+  magnitude = null
 }: SelectedPanelProps) {
   // TLEs older than a week start to drift noticeably under SGP4; flag the age
   // in amber and explain on hover instead of printing a bare hour count.
@@ -98,6 +118,10 @@ export function SelectedPanel({
   const launchDesignator = selectedObject?.objectId?.match(/^(\d{4}-\d{3})/)?.[1] ?? null;
   const frequencyHz = Number(frequencyMhz.replace(",", ".")) * 1e6;
   const hasFrequency = Number.isFinite(frequencyHz) && frequencyHz > 0;
+  const owner = formatOwner(satcat?.owner, locale);
+  const launchSite = formatLaunchSite(satcat?.site, locale);
+  const rcs = formatRcs(satcat?.rcs, locale);
+  const opsStatus = formatOpsStatus(satcat?.status, locale);
   return (
     <PanelSection
       panelId="selected"
@@ -195,6 +219,14 @@ export function SelectedPanel({
             <strong>{formatNumber(selectedObject.altitudeKm, 1)} km</strong>
             <span>{t.velocity}</span>
             <strong>{selectedObject.speedKmS.toFixed(3)} km/s</strong>
+            {magnitude ? (
+              <>
+                <span>{t.estimatedMag}</span>
+                <strong title={t.magnitudeEstimateHint}>
+                  ≈ {formatMagnitude(magnitude.magnitude)}
+                </strong>
+              </>
+            ) : null}
             <span>{t.dataAge}</span>
             <strong
               className={staleAge ? "stale-value" : undefined}
@@ -211,6 +243,45 @@ export function SelectedPanel({
                 : t.noShadowChange}
             </strong>
           </div>
+          {satcat ? (
+            <section className="elements-section satellite-record">
+              <h3 className="elements-title">{t.catalogRecord}</h3>
+              <div className="detail-grid">
+                {owner ? (
+                  <>
+                    <span>{t.owner}</span>
+                    <strong>{owner}</strong>
+                  </>
+                ) : null}
+                {satcat.launch ? (
+                  <>
+                    <span>{t.launchDate}</span>
+                    <strong>
+                      {launchSite ? `${satcat.launch} · ${launchSite}` : satcat.launch}
+                    </strong>
+                  </>
+                ) : null}
+                {rcs ? (
+                  <>
+                    <span>{t.rcs}</span>
+                    <strong>{rcs}</strong>
+                  </>
+                ) : null}
+                {opsStatus ? (
+                  <>
+                    <span>{t.opsStatus}</span>
+                    <strong>{opsStatus}</strong>
+                  </>
+                ) : null}
+                {satcat.decay ? (
+                  <>
+                    <span>{t.decayDate}</span>
+                    <strong>{satcat.decay}</strong>
+                  </>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
           {keplerian ? (
             <section className="elements-section">
               <h3 className="elements-title">{t.orbitalElements}</h3>
@@ -296,6 +367,33 @@ export function SelectedPanel({
               ) : (
                 <p className="hint-text">{t.radioHint}</p>
               )}
+              {transmitters.length > 0 ? (
+                <label className="window-row">
+                  <span>{t.radioTransmitters}</span>
+                  <select
+                    value=""
+                    aria-label={t.radioTransmitters}
+                    onChange={(event) => {
+                      const hz = Number(event.target.value);
+                      if (Number.isFinite(hz) && hz > 0) {
+                        onFrequencyChange?.((hz / 1e6).toFixed(3));
+                      }
+                    }}
+                  >
+                    <option value="">{t.chooseTransmitter}</option>
+                    {transmitters.map((tx, index) => {
+                      const hz = tx.downlinkHz ?? tx.uplinkHz;
+                      if (!hz) return null;
+                      const direction = tx.downlinkHz ? "↓" : "↑";
+                      return (
+                        <option key={`${index}-${hz}`} value={hz}>
+                          {`${tx.mode ?? "?"} ${formatMHz(hz)} ${direction}${tx.description ? ` · ${tx.description}` : ""}`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              ) : null}
             </section>
           ) : null}
         </>

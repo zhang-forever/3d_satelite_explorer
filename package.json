@@ -10,6 +10,7 @@
     "build": "next build --webpack",
     "build:static": "node project/scripts/build/build-static.mjs",
     "data:update": "node project/scripts/data/update-static-data.mjs",
+    "data:enrichment": "node project/scripts/data/build-enrichment.mjs",
     "postbuild": "node project/scripts/build/prepare-standalone.cjs",
     "start": "next start",
     "start:standalone": "node project/scripts/runtime/start-standalone.cjs",

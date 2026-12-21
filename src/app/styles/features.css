@@ -114,11 +114,11 @@
 }
 
 .sky-dome-dot {
-  fill: #64748b;
+  fill: #737373;
 }
 
 .sky-dome-dot.sunlit {
-  fill: #60a5fa;
+  fill: #e7e5e4;
 }
 
 .sky-dome-dot.visible {
@@ -126,7 +126,7 @@
 }
 
 .sky-dome-dot.eclipsed {
-  fill: #475569;
+  fill: #525252;
 }
 
 .sky-dome-dot.selected {
@@ -149,14 +149,14 @@
 }
 
 .sky-row {
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(16, 16, 16, 0.5);
 }
 
 .sky-row.active {
-  border-color: rgba(103, 232, 249, 0.45);
-  background: rgba(8, 145, 178, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
 }
 
 .sky-row-main {
@@ -177,7 +177,7 @@
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: #f1f5f9;
+  color: #f5f5f5;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -214,7 +214,7 @@
   gap: 10px;
   padding: 78px 18px calc(var(--timeline-height, 96px) + 26px);
   overflow: auto;
-  background: radial-gradient(circle at 50% 42%, #0b1530 0%, #050a17 55%, #02040a 100%);
+  background: radial-gradient(circle at 50% 42%, #0a0a0a 0%, #050505 55%, #000000 100%);
 }
 
 .sky-stage-head {
@@ -225,7 +225,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(8, 13, 27, 0.76);
+  background: rgba(10, 10, 10, 0.76);
   font-size: 12px;
 }
 
@@ -233,7 +233,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #f8fafc;
+  color: #f5f5f5;
   font-size: 13px;
 }
 
@@ -305,9 +305,9 @@
   display: grid;
   gap: 6px;
   padding: 10px;
-  border: 1px solid rgba(103, 232, 249, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.22);
   border-radius: 7px;
-  background: rgba(8, 145, 178, 0.08);
+  background: rgba(251, 191, 36, 0.04);
 }
 
 .watchlist-location .observer-row {

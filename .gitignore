@@ -14,7 +14,9 @@ yarn-error.log*
 .DS_Store
 *.tsbuildinfo
 output/
-public/data/
+public/data/*
+!public/data/satcat.json
+!public/data/transmitters.json
 cloud/dist/
 cloud/.git/
 cloud/.wrangler/

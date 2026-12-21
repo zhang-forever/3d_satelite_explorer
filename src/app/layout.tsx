@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import PwaRegister from "@/components/PwaRegister";
 import "./globals.css";
+
+const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").trim().replace(/\/+$/, "");
 
 export const metadata: Metadata = {
   title: "Orbital Field · 轨道场",
@@ -21,6 +24,15 @@ export const metadata: Metadata = {
     "过境预测"
   ],
   authors: [{ name: "Orbital Field" }],
+  appleWebApp: {
+    capable: true,
+    title: "Orbital Field",
+    statusBarStyle: "black-translucent"
+  },
+  icons: {
+    icon: `${basePath}/icons/icon-192.png`,
+    apple: `${basePath}/icons/icon-192.png`
+  },
   openGraph: {
     title: "Orbital Field · 轨道场",
     description:
@@ -38,14 +50,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#050713",
+  themeColor: "#000000",
   colorScheme: "dark"
 };
 
 // The first catalog + Earth/hot textures are known at build time. Preloading
 // them lets the browser fetch data while the JS bundle is still parsing,
 // instead of waiting for React hydration to start the first fetch.
-const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").trim().replace(/\/+$/, "");
 const snapshotMode = process.env.NEXT_PUBLIC_DATA_MODE === "snapshot";
 const primaryDataHref = snapshotMode
   ? `${basePath}/data/gp/active.json`
@@ -71,6 +82,7 @@ export default function RootLayout({
         <link rel="preload" as="image" href={`${basePath}/textures/earth_specular_2048.webp`} crossOrigin="anonymous" />
         <link rel="preload" as="image" href={`${basePath}/textures/earth_clouds_1024.webp`} crossOrigin="anonymous" />
         <link rel="preload" as="image" href={`${basePath}/textures/earth_night_2048.webp`} crossOrigin="anonymous" />
+        <PwaRegister />
         {children}
       </body>
     </html>

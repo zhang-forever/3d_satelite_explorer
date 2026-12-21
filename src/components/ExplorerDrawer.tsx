@@ -19,11 +19,15 @@ import type { IlluminationTransition, KeplerianSummary, PropagatedObject, Rendez
 import type { ObserverLookAngles, PassWindow } from "@/lib/passes";
 import type { ObserverObjectLook } from "@/lib/observer";
 import type { SceneStore } from "@/lib/sceneStore";
+import type { PassPlanItem } from "@/lib/passPlan";
+import type { MagnitudeEstimate } from "@/lib/magnitude";
+import type { RadioTransmitter, SatcatEntry } from "@/lib/enrichment";
 import { formatNumber } from "@/lib/explorer-utils";
 
 import { CustomImportPanel } from "./CustomImportPanel";
 import { AnalysisPanel, SelectedPanel, type PrimaryCandidate } from "./ExplorerAnalysis";
 import { CatalogPanel, FilterPanel } from "./ExplorerPanels";
+import type { TonightRow } from "./TonightPanel";
 
 type ExplorerDrawerProps = {
   title: string;
@@ -176,6 +180,11 @@ type AnalysisDrawerProps = {
   onPassWindowHoursChange: (hours: number) => void;
   onJumpToPass?: (pass: PassWindow) => void;
   frequencyMhz: string;
+  tonightRows: TonightRow[];
+  tonightLoading: boolean;
+  tonightError: string | null;
+  tonightHasTargets: boolean;
+  onJumpToTonightPass: (item: PassPlanItem) => void;
 };
 
 export function AnalysisDrawer({
@@ -199,7 +208,12 @@ export function AnalysisDrawer({
   passWindowHours,
   onPassWindowHoursChange,
   onJumpToPass,
-  frequencyMhz
+  frequencyMhz,
+  tonightRows,
+  tonightLoading,
+  tonightError,
+  tonightHasTargets,
+  onJumpToTonightPass
 }: AnalysisDrawerProps) {
   return (
     <AnalysisPanel
@@ -248,6 +262,11 @@ export function AnalysisDrawer({
       onPassWindowHoursChange={onPassWindowHoursChange}
       onJumpToPass={onJumpToPass}
       frequencyMhz={frequencyMhz}
+      tonightRows={tonightRows}
+      tonightLoading={tonightLoading}
+      tonightError={tonightError}
+      tonightHasTargets={tonightHasTargets}
+      onJumpToTonightPass={onJumpToTonightPass}
     />
   );
 }
@@ -270,6 +289,10 @@ type ExplorerInspectorProps = {
   frequencyMhz: string;
   onFrequencyChange: (value: string) => void;
   onFindLaunch?: (designator: string) => void;
+  locale: Locale;
+  satcat?: SatcatEntry | null;
+  transmitters?: RadioTransmitter[];
+  magnitude?: MagnitudeEstimate | null;
 };
 
 export function ExplorerInspector({
@@ -289,7 +312,11 @@ export function ExplorerInspector({
   observerLook = null,
   frequencyMhz,
   onFrequencyChange,
-  onFindLaunch
+  onFindLaunch,
+  locale,
+  satcat = null,
+  transmitters = [],
+  magnitude = null
 }: ExplorerInspectorProps) {
   return (
     <aside className={collapsed ? "inspector side-collapsed" : "inspector"}>
@@ -323,6 +350,10 @@ export function ExplorerInspector({
           frequencyMhz={frequencyMhz}
           onFrequencyChange={onFrequencyChange}
           onFindLaunch={onFindLaunch}
+          locale={locale}
+          satcat={satcat}
+          transmitters={transmitters}
+          magnitude={magnitude}
         />
       ) : null}
     </aside>

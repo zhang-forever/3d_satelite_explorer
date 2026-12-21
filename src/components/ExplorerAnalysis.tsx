@@ -9,6 +9,7 @@ import {
   Loader2,
   Radar,
   Search,
+  Sparkles,
   Telescope
 } from "lucide-react";
 
@@ -34,6 +35,8 @@ import {
   safeFilename
 } from "@/lib/export";
 import { buildPassesIcs, downloadIcs, passIcsDescribe } from "@/lib/ics";
+import type { PassPlanItem } from "@/lib/passPlan";
+import { estimatePassMagnitude, formatMagnitude } from "@/lib/magnitude";
 import {
   dopplerShiftHz,
   formatDopplerShift,
@@ -48,6 +51,7 @@ import { PanelSection } from "./ExplorerChrome";
 import { PassSkyPlot } from "./PassSkyPlot";
 import { PlaceSelect } from "./ObserverFields";
 import { SkyNowPanel } from "./SkyView";
+import { TonightPanel, type TonightRow } from "./TonightPanel";
 
 export type PrimaryCandidate = { groupId: string; record: OmmRecord };
 
@@ -114,6 +118,11 @@ type AnalysisPanelProps = {
   onPassWindowHoursChange?: (hours: number) => void;
   onJumpToPass?: (pass: PassWindow) => void;
   frequencyMhz?: string;
+  tonightRows?: TonightRow[];
+  tonightLoading?: boolean;
+  tonightError?: string | null;
+  tonightHasTargets?: boolean;
+  onJumpToTonightPass?: (item: PassPlanItem) => void;
 };
 
 export const AnalysisPanel = memo(function AnalysisPanel({
@@ -163,7 +172,12 @@ export const AnalysisPanel = memo(function AnalysisPanel({
   passWindowHours = 48,
   onPassWindowHoursChange,
   onJumpToPass,
-  frequencyMhz = ""
+  frequencyMhz = "",
+  tonightRows = [],
+  tonightLoading = false,
+  tonightError = null,
+  tonightHasTargets = false,
+  onJumpToTonightPass
 }: AnalysisPanelProps) {
   const [visibleOnly, setVisibleOnly] = usePersistentState<boolean>(
     VISIBLE_PASSES_ONLY_KEY,
@@ -247,6 +261,13 @@ export const AnalysisPanel = memo(function AnalysisPanel({
               onClick={() => onAnalysisTabChange("sky")}
             >
               <Eye size={14} /> {t.skyNow}
+            </button>
+            <button
+              type="button"
+              className={analysisTab === "tonight" ? "active" : ""}
+              onClick={() => onAnalysisTabChange("tonight")}
+            >
+              <Sparkles size={14} /> {t.tonight}
             </button>
           </div>
 
@@ -665,6 +686,9 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                                 set: dopplerReading(pass.visibleEndAt ?? pass.endAt)
                               }
                             : null;
+                        const passMagnitude = selectedRecord
+                          ? estimatePassMagnitude(selectedRecord.record, observerSite, pass)
+                          : null;
                         return (
                           <li key={pass.startAt} className="pass-row">
                             <button
@@ -680,6 +704,14 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                                 {pass.visible ? (
                                   <span className="status-pill visible-badge">
                                     {t.visiblePass}
+                                  </span>
+                                ) : null}
+                                {passMagnitude ? (
+                                  <span
+                                    className="status-pill regime"
+                                    title={t.magnitudeEstimateHint}
+                                  >
+                                    ≈ {formatMagnitude(passMagnitude.magnitude)}
                                   </span>
                                 ) : null}
                                 <span>{Math.round(pass.peakElevationDeg)} deg</span>
@@ -737,6 +769,25 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                 </>
               )}
             </div>
+          ) : analysisTab === "tonight" ? (
+            <TonightPanel
+              t={t}
+              locale={locale}
+              rows={tonightRows}
+              loading={tonightLoading}
+              error={tonightError}
+              hasTargets={tonightHasTargets}
+              observerLat={observerLat}
+              observerLon={observerLon}
+              onObserverLatChange={onObserverLatChange}
+              onObserverLonChange={onObserverLonChange}
+              minElevationDeg={minElevationDeg}
+              onMinElevationDegChange={onMinElevationDegChange}
+              locating={locating}
+              locationError={locationError}
+              onRequestLocation={onRequestLocation}
+              onJumpToPass={(item) => onJumpToTonightPass?.(item)}
+            />
           ) : store ? (
             <SkyNowPanel
               t={t}

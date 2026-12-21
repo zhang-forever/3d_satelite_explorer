@@ -51,6 +51,7 @@ import { azimuthToCompass, lookAnglesFromEcf, predictPasses, type PassWindow } f
 import { buildCatalogCsv, csvTimestamp, downloadCsv } from "@/lib/export";
 import { buildPassesIcs, downloadIcs, passIcsDescribe } from "@/lib/ics";
 import { lookAnglesAt } from "@/lib/observer";
+import { NOTABLE_OBJECTS, estimateMagnitude, estimatePassMagnitude } from "@/lib/magnitude";
 import type { PassPlanEntry, PassPlanItem } from "@/lib/passPlan";
 import {
   downloadOmmRecord,
@@ -97,6 +98,8 @@ import {
 } from "@/hooks/useSceneStore";
 import { useExplorerUrlSync } from "@/hooks/useUrlState";
 import { useWatchlistPasses } from "@/hooks/useWatchlistPasses";
+import { useEnrichment } from "@/hooks/useEnrichment";
+import type { TonightRow } from "./TonightPanel";
 
 /** Well-known targets offered in the search drawer when they are loaded. */
 const QUICK_PICK_NORADS = ["25544", "48274", "20580", "43013", "26407", "41866"];
@@ -473,6 +476,58 @@ export default function ExplorerShell() {
     visibleOnly: true
   });
 
+  // "Tonight": visible passes over the next 24 h for the curated notable
+  // objects plus the watchlist. Only computed while the Tonight page is open.
+  const tonightVisible = activeDrawer === "analysis" && analysisTab === "tonight";
+  const tonightEntries = useMemo(() => {
+    const entries: PassPlanEntry[] = [];
+    const seen = new Set<string>();
+    for (const notable of NOTABLE_OBJECTS) {
+      if (seen.has(notable.noradId)) continue;
+      const row = recordByNorad.get(notable.noradId);
+      if (!row) continue;
+      seen.add(notable.noradId);
+      entries.push({ id: notable.noradId, name: row.record.OBJECT_NAME, record: row.record });
+    }
+    for (const id of watchlist) {
+      if (seen.has(id)) continue;
+      const row = recordByNorad.get(id);
+      if (!row) continue;
+      seen.add(id);
+      entries.push({ id, name: row.record.OBJECT_NAME, record: row.record });
+    }
+    return entries;
+  }, [recordByNorad, watchlist]);
+  const {
+    items: tonightItems,
+    loading: tonightLoading,
+    error: tonightError
+  } = useWatchlistPasses({
+    entries: tonightEntries,
+    observer,
+    enabled: tonightVisible,
+    anchorMs: passesAnchorMs,
+    windowHours: 24,
+    minElevationDeg,
+    visibleOnly: true
+  });
+  const tonightRows = useMemo<TonightRow[]>(
+    () =>
+      tonightItems.map((item) => {
+        const row = recordByNorad.get(item.id);
+        return {
+          ...item,
+          magnitude: row ? estimatePassMagnitude(row.record, observer, item.pass) : null
+        };
+      }),
+    [observer, recordByNorad, tonightItems]
+  );
+  const selectedMagnitude = useMemo(
+    () => (selectedRecord ? estimateMagnitude(selectedRecord.record, observer, sceneTime) : null),
+    [observer, sceneTime, selectedRecord]
+  );
+  const enrichment = useEnrichment(selectedId);
+
   const notifyPassAlert = useCallback(
     (alert: PassAlert) => {
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
@@ -801,6 +856,11 @@ export default function ExplorerShell() {
               onPassWindowHoursChange={setPassWindowHours}
               onJumpToPass={handleJumpToSelectedPass}
               frequencyMhz={frequencyMhz}
+              tonightRows={tonightRows}
+              tonightLoading={tonightLoading}
+              tonightError={tonightError}
+              tonightHasTargets={tonightEntries.length > 0}
+              onJumpToTonightPass={handleJumpToWatchlistPass}
             />
           ) : null}
 
@@ -1029,6 +1089,10 @@ export default function ExplorerShell() {
         frequencyMhz={frequencyMhz}
         onFrequencyChange={setFrequencyMhz}
         onFindLaunch={handleFindLaunch}
+        locale={locale}
+        satcat={enrichment.satcat}
+        transmitters={enrichment.transmitters}
+        magnitude={selectedMagnitude}
       />
     </main>
   );

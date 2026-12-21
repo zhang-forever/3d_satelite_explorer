@@ -37,6 +37,12 @@ jobs:
           groups="${SNAPSHOT_GROUPS:-active,stations,last-30-days,starlink,oneweb,planet,gps-ops,glo-ops,galileo,beidou,weather,science,geo,cosmos-2251-debris,iridium-33-debris,fengyun-1c-debris}"
           node project/scripts/data/update-static-data.mjs --groups "$groups"
 
+      - name: Refresh metadata enrichment
+        continue-on-error: true
+        env:
+          CELESTRAK_CACHE_DIR: public/data/gp
+        run: npm run data:enrichment
+
       - name: Commit refreshed snapshots
         run: |
           if git diff --quiet -- public/data; then

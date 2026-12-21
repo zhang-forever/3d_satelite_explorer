@@ -50,8 +50,8 @@ export default class ErrorBoundary extends Component<
             justifyContent: "center",
             minHeight: "100vh",
             padding: "2rem",
-            background: "#050713",
-            color: "#eef5ff",
+            background: "#000000",
+            color: "#f5f5f5",
             fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
             textAlign: "center",
             gap: "1rem"
@@ -75,7 +75,7 @@ export default class ErrorBoundary extends Component<
           <p
             style={{
               maxWidth: 480,
-              color: "#93a4b8",
+              color: "#a3a3a3",
               lineHeight: 1.5,
               margin: 0
             }}
@@ -95,7 +95,7 @@ export default class ErrorBoundary extends Component<
               <summary
                 style={{
                   cursor: "pointer",
-                  color: "#93a4b8",
+                  color: "#a3a3a3",
                   fontSize: "0.8rem"
                 }}
               >
@@ -106,8 +106,8 @@ export default class ErrorBoundary extends Component<
                   marginTop: "0.5rem",
                   padding: "0.75rem",
                   borderRadius: 8,
-                  background: "rgba(15, 23, 42, 0.9)",
-                  border: "1px solid rgba(148, 163, 184, 0.22)",
+                  background: "rgba(16, 16, 16, 0.92)",
+                  border: "1px solid rgba(255, 255, 255, 0.14)",
                   color: "#fb7185",
                   fontSize: "0.75rem",
                   overflow: "auto",
@@ -130,9 +130,9 @@ export default class ErrorBoundary extends Component<
               gap: 8,
               padding: "0.5rem 1.25rem",
               borderRadius: 8,
-              border: "1px solid rgba(103, 232, 249, 0.4)",
-              background: "rgba(8, 145, 178, 0.2)",
-              color: "#67e8f9",
+              border: "1px solid rgba(251, 191, 36, 0.45)",
+              background: "rgba(251, 191, 36, 0.14)",
+              color: "#fbbf24",
               fontSize: "0.875rem",
               fontWeight: 600,
               cursor: "pointer",

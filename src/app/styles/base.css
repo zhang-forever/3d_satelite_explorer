@@ -1,12 +1,12 @@
 :root {
   color-scheme: dark;
-  --bg: #050713;
-  --panel: rgba(10, 18, 32, 0.82);
-  --panel-strong: rgba(16, 27, 46, 0.96);
-  --line: rgba(148, 163, 184, 0.22);
-  --text: #eef5ff;
-  --muted: #93a4b8;
-  --cyan: #67e8f9;
+  --bg: #000000;
+  --panel: rgba(10, 10, 10, 0.78);
+  --panel-strong: rgba(16, 16, 16, 0.96);
+  --line: rgba(255, 255, 255, 0.1);
+  --text: #f5f5f5;
+  --muted: #a3a3a3;
+  --cyan: #fbbf24;
   --amber: #fbbf24;
   --rose: #fb7185;
   --green: #86efac;
@@ -44,8 +44,8 @@ button {
   min-height: 100vh;
   overflow: hidden;
   background:
-    radial-gradient(circle at 46% 32%, rgba(20, 184, 166, 0.15), transparent 34%),
-    linear-gradient(135deg, #040714 0%, #0a1220 42%, #101424 100%);
+    radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.035), transparent 45%),
+    linear-gradient(160deg, #000000 0%, #060606 50%, #000000 100%);
 }
 
 .app-shell.right-rail-collapsed {
@@ -61,7 +61,7 @@ button {
   padding: 18px;
   overflow-y: auto;
   border-color: var(--line);
-  background: rgba(3, 7, 18, 0.64);
+  background: rgba(8, 8, 8, 0.72);
   backdrop-filter: blur(18px);
   border-left: 1px solid var(--line);
 }
@@ -118,7 +118,7 @@ small {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(16, 16, 16, 0.9);
 }
 
 .search-box input {

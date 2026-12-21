@@ -134,7 +134,7 @@ export type CollapsiblePanelId =
   | "status"
   | "watchlist";
 
-export type AnalysisTab = "rendezvous" | "passes" | "sky";
+export type AnalysisTab = "rendezvous" | "passes" | "sky" | "tonight";
 
 /** One page of the left rail. Exactly one drawer is open at a time. */
 export type DrawerId =

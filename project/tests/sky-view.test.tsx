@@ -122,6 +122,33 @@ describe("SkyDome", () => {
     expect(onSelect).toHaveBeenCalledWith("b");
   });
 
+  it("draws Sun and Moon markers only when they are above the horizon", () => {
+    const { container, rerender } = render(
+      <SkyDome
+        t={t}
+        objects={[]}
+        sun={{ azimuthDeg: 180, elevationDeg: 40 }}
+        moon={{ azimuthDeg: 90, elevationDeg: 20, illumination: 0.5, waxing: true, distanceKm: 384000 }}
+      />
+    );
+    expect(container.querySelector("[data-sky-sun]")).not.toBeNull();
+    const moonMarker = container.querySelector("[data-sky-moon]");
+    expect(moonMarker).not.toBeNull();
+    expect(moonMarker?.querySelector("title")?.textContent).toContain("Moon · 50%");
+    expect(container.querySelector("[data-sky-sun] title")?.textContent).toContain("Sun · 40°");
+
+    rerender(
+      <SkyDome
+        t={t}
+        objects={[]}
+        sun={{ azimuthDeg: 0, elevationDeg: -20 }}
+        moon={{ azimuthDeg: 0, elevationDeg: -5, illumination: 0.9, waxing: false, distanceKm: 384000 }}
+      />
+    );
+    expect(container.querySelector("[data-sky-sun]")).toBeNull();
+    expect(container.querySelector("[data-sky-moon]")).toBeNull();
+  });
+
   it("renders the empty dome without dots", () => {
     const { container } = render(<SkyDome t={t} objects={[]} />);
     expect(container.querySelector("svg")?.getAttribute("data-sky-count")).toBe("0");

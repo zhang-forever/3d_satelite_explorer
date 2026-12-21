@@ -60,6 +60,18 @@ listings and review roundups; URLs are listed in the table above.
 | Launch-family grouping | Stuff in Space "find all objects from this launch" | "Same launch" button on the selected-object panel filters the search to the international designator prefix (e.g. `1998-067`). |
 | Red night vision | Heavens-Above Android, Sky Tonight, Star Walk | One-tap red-on-black mode in Tools (`body[data-night]`), CSS-variable palette plus a colour-blend tint over the canvas. |
 
+## Follow-up round: depth, brightness and offline use
+
+| Gap | What was added |
+|---|---|
+| Visual magnitude / bright-pass planner | `src/lib/magnitude.ts` stores curated Heavens-Above-style standard magnitudes for notable satellites and estimates apparent peak magnitude with a Lambertian phase model; the **Tonight** analysis tab replays the next 24 h of visible passes ranked by magnitude, with a brightness threshold filter, jump-to-pass and `.ics` export. |
+| SATCAT metadata | Build-time and workflow-refreshed ingest (`npm run data:enrichment`) of CelesTrak SATCAT plus SatNOGS transmitters into `public/data/`; selected-object records show owner, launch date/site, RCS, ops status and decay, and amateur-radio transmitter presets can fill the Doppler frequency. |
+| Sun/Moon in the sky dome | Low-precision Meeus lunar ephemeris (`src/lib/ephemeris.ts`) gives Sun and Moon look angles and Moon illumination; markers appear on the all-sky dome and in the Sky tab summary. |
+| Installable / offline use | Web app manifest, PNG icons and a hand-written service worker cache the app shell and latest snapshot data (`src/app/manifest.ts`, `public/sw.js`, `PwaRegister`). |
+| Visual refresh | Blue palette replaced by a neutral black / charcoal control-room theme with amber accents; red night mode retained. |
+
+Earlier "left out" entries for visual magnitude and SATCAT metadata above are superseded for a curated, client-only subset; live feeds, push and accounts remain out of scope.
+
 ## Gaps assessed and deliberately left out
 
 | Gap | Why not now |
@@ -77,7 +89,7 @@ listings and review roundups; URLs are listed in the table above.
 ## Verification (this round)
 
 - `npm run typecheck` / `npm run lint`: clean.
-- `npm test`: 27 files / 398 tests passing (new suites: `observer.test.ts`, `export.test.ts` ICS cases, `pass-plan.test.ts`, `sky-view.test.tsx`).
+- `npm test`: 33 suites / 433 tests passing (previous round: 27 files / 398 tests; new suites: `ephemeris.test.ts`, `magnitude.test.ts`, `enrichment.test.ts`, `enrichment-format.test.ts`, `tonight.test.tsx`, `pwa.test.ts`).
 - `npm run build`: succeeds (standalone bundle includes the new pass-plan worker and `features.css`).
 - `npm run verify:runtime`: 20,018 indexed / ~19,977 visible objects, no page errors or bad responses.
 - `npm run verify:smoke`: frame budget, long-task, 60× and 600× motion budgets all true.

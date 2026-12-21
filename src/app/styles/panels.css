@@ -12,7 +12,7 @@
   flex-wrap: wrap;
   gap: 6px 8px;
   margin-bottom: 12px;
-  color: #dbeafe;
+  color: #e5e5e5;
   font-size: 13px;
   font-weight: 720;
 }
@@ -52,16 +52,16 @@
   width: 100%;
   min-height: 58px;
   padding: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.58);
+  background: rgba(16, 16, 16, 0.58);
   text-align: left;
   cursor: pointer;
 }
 
 .catalog-item.active {
-  border-color: rgba(103, 232, 249, 0.5);
-  background: rgba(8, 145, 178, 0.17);
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(251, 191, 36, 0.09);
 }
 
 .catalog-item strong,
@@ -107,7 +107,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 650;
@@ -122,14 +122,14 @@
 }
 
 .status-pill.eclipsed {
-  border-color: rgba(100, 116, 139, 0.5);
-  background: rgba(100, 116, 139, 0.16);
-  color: #94a3b8;
+  border-color: rgba(161, 161, 161, 0.5);
+  background: rgba(255, 255, 255, 0.12);
+  color: #a3a3a3;
 }
 
 .status-pill.regime {
-  border-color: rgba(103, 232, 249, 0.35);
-  background: rgba(8, 145, 178, 0.14);
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.08);
   color: var(--cyan);
   font-family: var(--mono);
 }
@@ -163,7 +163,7 @@
 
 .hit-actions .mini-button[aria-pressed="true"] {
   border-color: rgba(244, 114, 182, 0.55);
-  color: #f472b6;
+  color: #fb7185;
 }
 
 /* ---- Visible-pass badge & SVG sky plot ---- */
@@ -234,19 +234,19 @@
 
 .sky-plot-horizon {
   fill: none;
-  stroke: rgba(148, 163, 184, 0.35);
+  stroke: rgba(255, 255, 255, 0.24);
   stroke-width: 1;
 }
 
 .sky-plot-ring {
   fill: none;
-  stroke: rgba(148, 163, 184, 0.18);
+  stroke: rgba(255, 255, 255, 0.12);
   stroke-width: 1;
   stroke-dasharray: 3 4;
 }
 
 .sky-plot-axis {
-  stroke: rgba(148, 163, 184, 0.18);
+  stroke: rgba(255, 255, 255, 0.12);
   stroke-width: 1;
 }
 
@@ -257,7 +257,7 @@
 }
 
 .sky-plot-zenith {
-  fill: rgba(148, 163, 184, 0.55);
+  fill: rgba(161, 161, 161, 0.55);
   font-size: 8px;
 }
 
@@ -274,7 +274,7 @@
 }
 
 .sky-plot-sample {
-  fill: rgba(96, 165, 250, 0.75);
+  fill: rgba(255, 255, 255, 0.45);
 }
 
 .sky-plot-sample.visible {
@@ -282,7 +282,7 @@
 }
 
 .sky-plot-marker {
-  stroke: #0f172a;
+  stroke: #0a0a0a;
   stroke-width: 1;
 }
 
@@ -331,10 +331,10 @@
   align-items: center;
   gap: 6px;
   padding: 12px 0 14px;
-  border-right: 1px solid rgba(148, 163, 184, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
   background:
-    radial-gradient(120% 60% at 50% 0%, rgba(34, 211, 238, 0.06), transparent 60%),
-    linear-gradient(180deg, rgba(7, 11, 18, 0.98), rgba(3, 6, 10, 0.96));
+    radial-gradient(120% 60% at 50% 0%, rgba(251, 191, 36, 0.06), transparent 60%),
+    linear-gradient(180deg, rgba(8, 8, 8, 0.98), rgba(4, 4, 4, 0.96));
   box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.02);
 }
 
@@ -344,12 +344,12 @@
   height: 36px;
   margin-bottom: 12px;
   place-items: center;
-  border: 1px solid rgba(34, 211, 238, 0.26);
+  border: 1px solid rgba(251, 191, 36, 0.26);
   border-radius: 10px;
   background:
-    radial-gradient(80% 80% at 30% 20%, rgba(34, 211, 238, 0.22), transparent 70%),
-    rgba(8, 13, 22, 0.9);
-  box-shadow: 0 6px 18px -10px rgba(34, 211, 238, 0.55);
+    radial-gradient(80% 80% at 30% 20%, rgba(251, 191, 36, 0.22), transparent 70%),
+    rgba(10, 10, 10, 0.9);
+  box-shadow: 0 6px 18px -10px rgba(251, 191, 36, 0.55);
   color: var(--cyan);
 }
 
@@ -363,7 +363,7 @@
 }
 
 .rail-group + .rail-group {
-  border-top: 1px solid rgba(148, 163, 184, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .rail-bottom {
@@ -380,7 +380,7 @@
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
-  color: rgba(148, 163, 184, 0.72);
+  color: rgba(161, 161, 161, 0.72);
   cursor: pointer;
   transition:
     color 0.14s ease,
@@ -390,8 +390,8 @@
 }
 
 .rail-button:hover {
-  color: #e2e8f0;
-  background: rgba(125, 211, 252, 0.07);
+  color: #e5e5e5;
+  background: rgba(251, 191, 36, 0.07);
 }
 
 .rail-button:active {
@@ -399,17 +399,17 @@
 }
 
 .rail-button:focus-visible {
-  outline: 2px solid rgba(34, 211, 238, 0.6);
+  outline: 2px solid rgba(251, 191, 36, 0.6);
   outline-offset: 2px;
 }
 
 .rail-button[aria-pressed="true"] {
-  border-color: rgba(34, 211, 238, 0.3);
+  border-color: rgba(251, 191, 36, 0.3);
   background:
-    linear-gradient(180deg, rgba(34, 211, 238, 0.16), rgba(34, 211, 238, 0.05));
+    linear-gradient(180deg, rgba(251, 191, 36, 0.16), rgba(251, 191, 36, 0.05));
   box-shadow:
-    0 0 0 1px rgba(34, 211, 238, 0.05),
-    0 8px 22px -14px rgba(34, 211, 238, 0.8);
+    0 0 0 1px rgba(251, 191, 36, 0.05),
+    0 8px 22px -14px rgba(251, 191, 36, 0.8);
   color: var(--cyan);
 }
 
@@ -421,8 +421,8 @@
   bottom: 10px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, #67e8f9, #0891b2);
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.7);
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.7);
 }
 
 /* Floating tooltip (portalled to <body>) so the drawer's backdrop-filter
@@ -435,9 +435,9 @@
   gap: 2px;
   width: 236px;
   padding: 8px 11px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 8px;
-  background: #060a11;
+  background: #0a0a0a;
   box-shadow: 0 16px 38px -18px rgba(0, 0, 0, 0.95);
   text-align: left;
   pointer-events: none;
@@ -461,9 +461,9 @@
   width: 8px;
   height: 8px;
   transform: translateY(-50%) rotate(45deg);
-  border-left: 1px solid rgba(148, 163, 184, 0.18);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-  background: #060a11;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0a0a0a;
 }
 
 .rail-tooltip.is-top::before {
@@ -473,8 +473,8 @@
   transform: translateX(-50%) rotate(45deg);
   border-top: 0;
   border-left: 0;
-  border-right: 1px solid rgba(148, 163, 184, 0.18);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .rail-tooltip strong {
@@ -504,7 +504,7 @@
   height: 14px;
   padding: 0 3px;
   border-radius: 999px;
-  background: rgba(125, 211, 252, 0.18);
+  background: rgba(251, 191, 36, 0.18);
   color: var(--cyan);
   font: 600 9px/14px var(--mono);
   text-align: center;
@@ -530,7 +530,7 @@
   min-height: 100vh;
   max-height: 100vh;
   border-right: 1px solid var(--line);
-  background: rgba(4, 7, 11, 0.9);
+  background: rgba(5, 5, 5, 0.9);
   backdrop-filter: blur(14px) saturate(115%);
 }
 
@@ -572,7 +572,7 @@
 
 .drawer-body::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.18);
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* Panels lose their own chrome inside a drawer page: the drawer is the page. */
@@ -608,7 +608,7 @@
   gap: 10px;
   padding: 9px 6px;
   border: 0;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   border-left: 2px solid transparent;
   background: transparent;
   color: var(--text);
@@ -620,11 +620,11 @@
 .search-result:hover,
 .search-result.active {
   border-left-color: var(--cyan);
-  background: rgba(125, 211, 252, 0.05);
+  background: rgba(251, 191, 36, 0.05);
 }
 
 .search-result.active {
-  background: rgba(125, 211, 252, 0.09);
+  background: rgba(251, 191, 36, 0.09);
 }
 
 .search-result-name {
@@ -663,7 +663,7 @@
   place-items: center;
   border: 0;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
+  background: rgba(255, 255, 255, 0.10);
   color: var(--muted);
   font-size: 10px;
   line-height: 1;
@@ -671,7 +671,7 @@
 }
 
 .search-clear:hover {
-  background: rgba(125, 211, 252, 0.16);
+  background: rgba(251, 191, 36, 0.16);
   color: var(--cyan);
 }
 
@@ -721,7 +721,7 @@
 .search-suggestions {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid rgba(148, 163, 184, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .search-suggestion {
@@ -731,7 +731,7 @@
   gap: 10px;
   padding: 9px 6px;
   border: 0;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   border-left: 2px solid transparent;
   background: transparent;
   color: var(--text);
@@ -755,7 +755,7 @@
 
 .search-suggestion:hover {
   border-left-color: var(--cyan);
-  background: rgba(125, 211, 252, 0.05);
+  background: rgba(251, 191, 36, 0.05);
 }
 
 /* ---- tools page -------------------------------------------------------- */
@@ -772,7 +772,7 @@
   width: 100%;
   padding: 11px 6px;
   border: 0;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   background: transparent;
   color: var(--muted);
   font-size: 12px;
@@ -781,7 +781,7 @@
 }
 
 .tool-row:hover {
-  background: rgba(125, 211, 252, 0.04);
+  background: rgba(251, 191, 36, 0.04);
   color: var(--text);
 }
 
@@ -852,7 +852,7 @@
     padding: 0 6px;
     border-top: 1px solid var(--line);
     border-right: 0;
-    background: rgba(4, 7, 11, 0.97);
+    background: rgba(5, 5, 5, 0.97);
   }
 
   .rail-brand {
@@ -869,7 +869,7 @@
   .rail-group + .rail-group {
     padding-left: 4px;
     border-top: 0;
-    border-left: 1px solid rgba(148, 163, 184, 0.08);
+    border-left: 1px solid rgba(255, 255, 255, 0.07);
   }
 
   .rail-bottom {
@@ -964,9 +964,9 @@
   justify-content: space-between;
   gap: 10px;
   padding: 7px 9px;
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.42);
+  background: rgba(16, 16, 16, 0.42);
   color: var(--muted);
   font-size: 11px;
 }
@@ -987,7 +987,7 @@
   gap: 8px;
   margin-bottom: 14px;
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .insights-title {
@@ -1018,9 +1018,9 @@
   align-items: center;
   gap: 5px;
   padding: 3px 7px;
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.46);
+  background: rgba(16, 16, 16, 0.46);
   color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
@@ -1065,14 +1065,14 @@
   height: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
+  background: rgba(255, 255, 255, 0.10);
 }
 
 .altitude-bar-fill {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #22d3ee, #38bdf8);
+  background: linear-gradient(90deg, #fbbf24, #f59e0b);
 }
 
 .altitude-bar-row strong {

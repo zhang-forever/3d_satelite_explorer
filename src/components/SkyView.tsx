@@ -11,6 +11,12 @@ import clsx from "clsx";
 import { Eye, X } from "lucide-react";
 
 import { formatNumber } from "@/lib/explorer-utils";
+import {
+  moonSkyInfo,
+  sunLookAngles,
+  type MoonSkyInfo,
+  type SkyBody
+} from "@/lib/ephemeris";
 import type { Copy, Locale } from "@/lib/i18n";
 import {
   buildSkyObjects,
@@ -62,6 +68,9 @@ type SkyDomeProps = {
   selectedId?: string | null;
   onSelect?: (id: string) => void;
   className?: string;
+  /** Sun / Moon markers; bodies below the horizon are omitted. */
+  sun?: SkyBody | null;
+  moon?: MoonSkyInfo | null;
 };
 
 const DOT_STYLES = {
@@ -86,7 +95,9 @@ export const SkyDome = memo(function SkyDome({
   objects,
   selectedId = null,
   onSelect,
-  className
+  className,
+  sun = null,
+  moon = null
 }: SkyDomeProps) {
   const cx = SKY_PLOT_CENTER;
   const cy = SKY_PLOT_CENTER;
@@ -138,6 +149,12 @@ export const SkyDome = memo(function SkyDome({
 
   const selectedPoint = selected
     ? skyPlotPoint(selected.azimuthDeg, selected.elevationDeg, cx, cy, R)
+    : null;
+  const sunPoint = sun && sun.elevationDeg >= 0
+    ? skyPlotPoint(sun.azimuthDeg, sun.elevationDeg, cx, cy, R)
+    : null;
+  const moonPoint = moon && moon.elevationDeg >= 0
+    ? skyPlotPoint(moon.azimuthDeg, moon.elevationDeg, cx, cy, R)
     : null;
 
   return (
@@ -194,6 +211,28 @@ export const SkyDome = memo(function SkyDome({
       <text className="sky-plot-label sky-plot-zenith" x={cx} y={cy - 4} textAnchor="middle">
         {t.zenith}
       </text>
+
+      {sunPoint ? (
+        <g data-sky-sun pointerEvents="none">
+          <circle cx={sunPoint.x} cy={sunPoint.y} r={5.6} fill="none" stroke="#fbbf24" strokeWidth={1} opacity={0.75} />
+          <circle cx={sunPoint.x} cy={sunPoint.y} r={3} fill="#fbbf24" />
+          <title>{`${t.sun} · ${sun!.elevationDeg.toFixed(0)}°`}</title>
+        </g>
+      ) : null}
+      {moonPoint ? (
+        <g data-sky-moon pointerEvents="none">
+          <circle
+            cx={moonPoint.x}
+            cy={moonPoint.y}
+            r={3.4}
+            fill="#e2e8f0"
+            fillOpacity={0.18 + 0.82 * moon!.illumination}
+            stroke="#cbd5e1"
+            strokeWidth={0.8}
+          />
+          <title>{`${t.moon} · ${Math.round(moon!.illumination * 100)}%`}</title>
+        </g>
+      ) : null}
 
       {(Object.keys(DOT_STYLES) as SkyDotGroup[]).map((group) => (
         <path
@@ -337,6 +376,8 @@ export function SkyNowPanel({
   const objects = useSkyObjects(store, observer, darkSky, minElevationDeg);
   const visibleCount = objects.reduce((count, object) => count + (object.visible ? 1 : 0), 0);
   const shown = visibleOnly ? objects.filter((object) => object.visible) : objects;
+  const sun = useMemo(() => sunLookAngles(observer, sceneTime), [observer, sceneTime]);
+  const moon = useMemo(() => moonSkyInfo(observer, sceneTime), [observer, sceneTime]);
 
   return (
     <div className="sky-now-body">
@@ -360,6 +401,7 @@ export function SkyNowPanel({
         <strong>{formatNumber(visibleCount)}</strong>
         <span className="sky-state">
           · {skyStateLabel(t, sunElevation)} ({sunElevation.toFixed(0)}°)
+          {moon ? ` · ${t.moon} ${Math.round(moon.illumination * 100)}%` : ""}
         </span>
       </p>
       <label className="window-row visible-only-row">
@@ -370,7 +412,14 @@ export function SkyNowPanel({
           onChange={(event) => setVisibleOnly(event.target.checked)}
         />
       </label>
-      <SkyDome t={t} objects={shown} selectedId={selectedId} onSelect={onSelect} />
+      <SkyDome
+        t={t}
+        objects={shown}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        sun={sun}
+        moon={moon}
+      />
       {shown.length === 0 ? (
         <p className="empty-state">{t.skyEmpty}</p>
       ) : (
@@ -413,6 +462,8 @@ export function SkyStage({
   const objects = useSkyObjects(store, observer, darkSky, 0);
   const visibleCount = objects.reduce((count, object) => count + (object.visible ? 1 : 0), 0);
   const shown = visibleOnly ? objects.filter((object) => object.visible) : objects;
+  const sun = useMemo(() => sunLookAngles(observer, sceneTime), [observer, sceneTime]);
+  const moon = useMemo(() => moonSkyInfo(observer, sceneTime), [observer, sceneTime]);
 
   return (
     <div className="sky-stage" role="region" aria-label={t.skyView}>
@@ -424,8 +475,9 @@ export function SkyStage({
           {t.observerLocation}: {observer.latitudeDeg.toFixed(2)}°, {observer.longitudeDeg.toFixed(2)}°
         </span>
         <span className="sky-stage-meta">
-          {skyStateLabel(t, sunElevation)} ({sunElevation.toFixed(0)}°) · {objects.length} {t.aboveHorizon} ·{" "}
-          {visibleCount} {t.visibleNow}
+          {skyStateLabel(t, sunElevation)} ({sunElevation.toFixed(0)}°)
+          {moon ? ` · ${t.moon} ${Math.round(moon.illumination * 100)}%` : ""} ·{" "}
+          {objects.length} {t.aboveHorizon} · {visibleCount} {t.visibleNow}
         </span>
         <label className="sky-toggle">
           <input
@@ -452,6 +504,8 @@ export function SkyStage({
           selectedId={selectedId}
           onSelect={onSelect}
           className="sky-dome-large"
+          sun={sun}
+          moon={moon}
         />
         <div className="sky-stage-list">
           {shown.length === 0 ? (
