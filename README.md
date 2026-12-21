@@ -4,7 +4,7 @@
 
 <h1 align="center">🛰️ Orbital Field · 轨道场</h1>
 
-> **Hosted version / 托管版本：** [Orbital Field · 轨道场](https://orbital-field.zzyyss298.chatgpt.site) — maintained as a separate Sites project; this repository neither contains its source nor deploys it. 托管版由独立的 Sites 项目维护，本仓库不包含其源码，也不会自动更新或部署它。发布记录见 [公开发布记录](project/docs/sites-publication.md)。
+> **Live / 在线访问：** [Orbital Field · 轨道场](https://zhang-forever.github.io/3d_satelite_explorer/) — static GitHub Pages mirror with bundled snapshots for all 18 catalogs, published from the `gh-pages` branch. 由本仓库 `gh-pages` 分支发布的 GitHub Pages 静态镜像，内置全部 18 个目录的快照数据。旧版 Sites 托管记录见 [公开发布记录](project/docs/sites-publication.md)。
 
 <p align="center">
   <strong>A real-time 3D tracker for 20,000+ satellites, debris, and rocket bodies — live CelesTrak data, rendered in the browser.</strong>
