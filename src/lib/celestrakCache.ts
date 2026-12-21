@@ -181,12 +181,30 @@ async function readCachedGp(
   }
 }
 
+/**
+ * Windows can transiently reject an atomic replace while an indexer or
+ * antivirus scan holds the freshly written temp file (EPERM/EACCES/EBUSY).
+ * A short bounded retry avoids losing a completed refresh to a transient lock.
+ */
+async function replaceFileWithRetry(temporary: string, destination: string) {
+  const retryable = new Set(["EPERM", "EACCES", "EBUSY"]);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(temporary, destination);
+      return;
+    } catch (error) {
+      if (attempt >= 4 || !retryable.has(errorCode(error))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+    }
+  }
+}
+
 async function writePayloadFile(destination: string, payload: StoredPayload, groupId: string) {
   const temporary = `${destination}.${randomUUID()}.tmp`;
   await mkdir(path.dirname(destination), { recursive: true });
   try {
     await writeFile(temporary, JSON.stringify(payload), "utf8");
-    await rename(temporary, destination);
+    await replaceFileWithRetry(temporary, destination);
   } finally {
     await unlink(temporary).catch((error: unknown) => {
       if (errorCode(error) !== "ENOENT") {

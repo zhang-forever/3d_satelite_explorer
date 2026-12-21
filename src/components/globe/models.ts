@@ -23,6 +23,7 @@ import type { ModelAssetSpec } from "./modelAssets";
 /** Camera distance that frames each model nicely, in Earth radii. */
 export const MODEL_VIEW_DISTANCE: Record<string, number> = {
   payload: 0.78,
+  hubble: 0.78,
   starlink: 0.62,
   iss: 0.95,
   css: 0.86,
@@ -51,7 +52,8 @@ export const MODEL_ATTITUDE: Partial<Record<string, [number, number, number]>> =
   gps: [0.1, 0.4, 0],
   glonass: [0.1, 0.4, 0],
   galileo: [0.1, 0.4, 0],
-  beidou: [0.1, 0.4, 0]
+  beidou: [0.1, 0.4, 0],
+  hubble: [0.22, Math.PI / 2, 0.12]
 };
 
 // Model resolution keys: finer than ObjectClass for known stations/constellations.
@@ -66,6 +68,7 @@ export const MODEL_KEYS = {
   glonass: "glonass",
   galileo: "galileo",
   beidou: "beidou",
+  hubble: "hubble",
   debris1: "debris1",
   debris2: "debris2",
   debris3: "debris3",
@@ -111,6 +114,9 @@ export function resolveModelKey(obj: PropagatedObject): ModelKey {
     }
     if (name.includes("ONEWEB")) {
       return MODEL_KEYS.oneweb;
+    }
+    if (norad === 20580 || name.includes("HUBBLE") || /\bHST\b/.test(name)) {
+      return MODEL_KEYS.hubble;
     }
     if (/\bGPS\b/.test(name) || name.includes("NAVSTAR")) {
       return MODEL_KEYS.gps;
@@ -201,6 +207,12 @@ export const MODEL_ASSETS: Record<string, ModelAssetSpec> = {
     maxSize: 0.15,
     rotation: [0, 0, 0],
     panelMaterials: ["cells"]
+  },
+  hubble: {
+    url: "models/hubble.glb",
+    maxSize: 0.26,
+    rotation: [0, 0, 0],
+    panelMaterials: []
   }
 };
 
@@ -215,6 +227,7 @@ export function createSatelliteModels(): Record<string, THREE.Group> {
     [MODEL_KEYS.glonass]: buildPayload(),
     [MODEL_KEYS.galileo]: buildPayload(),
     [MODEL_KEYS.beidou]: buildPayload(),
+    [MODEL_KEYS.hubble]: buildPayload(),
     [MODEL_KEYS.debris1]: buildDebris1(),
     [MODEL_KEYS.debris2]: buildDebris2(),
     [MODEL_KEYS.debris3]: buildDebris3(),

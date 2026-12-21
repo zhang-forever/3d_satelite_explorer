@@ -77,7 +77,7 @@ listings and review roundups; URLs are listed in the table above.
 ## Verification (this round)
 
 - `npm run typecheck` / `npm run lint`: clean.
-- `npm test`: 27 files / 397 tests passing (new suites: `observer.test.ts`, `export.test.ts` ICS cases, `pass-plan.test.ts`, `sky-view.test.tsx`).
+- `npm test`: 27 files / 398 tests passing (new suites: `observer.test.ts`, `export.test.ts` ICS cases, `pass-plan.test.ts`, `sky-view.test.tsx`).
 - `npm run build`: succeeds (standalone bundle includes the new pass-plan worker and `features.css`).
 - `npm run verify:runtime`: 20,018 indexed / ~19,977 visible objects, no page errors or bad responses.
 - `npm run verify:smoke`: frame budget, long-task, 60× and 600× motion budgets all true.

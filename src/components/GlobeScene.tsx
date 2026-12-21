@@ -384,6 +384,10 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
     });
 
     let lastFrameTime = performance.now();
+    // Reused per frame: `Object.values()` over the group map would allocate an
+    // array every animation frame, and a mesh-capacity regrow swaps the map.
+    let groupSource: unknown = null;
+    let groupList: THREE.InstancedMesh[] = [];
 
     const animate = () => {
       const now = performance.now();
@@ -447,9 +451,12 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
       const iconFade = iconBlend * iconBlend * (3 - 2 * iconBlend);
       iconSizeUniforms.uIconFade.value = iconFade;
       const showIcons = !chasing && iconFade > 0.01;
-      for (const group of Object.values(current?.groups ?? groups)) {
-        group.visible = showIcons;
+      const activeGroups = current?.groups ?? groups;
+      if (activeGroups !== groupSource) {
+        groupSource = activeGroups;
+        groupList = Object.values(activeGroups) as THREE.InstancedMesh[];
       }
+      for (const group of groupList) group.visible = showIcons;
 
       // Dense catalogs (Starlink, OneWeb) stack tens of thousands of additive
       // dots into an opaque shell. Fade the layer with the drawn count so the

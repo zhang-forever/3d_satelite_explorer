@@ -1,10 +1,9 @@
 import {
   degreesToRadians,
   ecfToLookAngles,
-  eciToEcf,
   gstime,
-  propagate,
-  radiansToDegrees
+  radiansToDegrees,
+  sgp4
 } from "satellite.js";
 import {
   createSatrec,
@@ -54,31 +53,102 @@ export type PassPredictionOptions = {
 };
 
 type Sample = {
-  at: Date;
+  ms: number;
   elevationDeg: number;
   azimuthDeg: number;
 };
 
+type ObserverBasis = {
+  sinLat: number;
+  cosLat: number;
+  sinLon: number;
+  cosLon: number;
+  /** Geodetic observer position in ECF (km). */
+  x: number;
+  y: number;
+  z: number;
+};
+
+const MS_PER_DAY = 86_400_000;
+/** Julian date at the Unix epoch; `jday(ms)` is exactly this plus elapsed days. */
+const JULIAN_UNIX_EPOCH = 2440587.5;
+const MINUTES_PER_DAY = 1440;
+const RAD_TO_DEG = 180 / Math.PI;
+
+function observerBasis(observer: ObserverLocation): ObserverBasis {
+  const lat = degreesToRadians(observer.latitudeDeg);
+  const lon = degreesToRadians(observer.longitudeDeg);
+  const sinLat = Math.sin(lat);
+  const cosLat = Math.cos(lat);
+  const sinLon = Math.sin(lon);
+  const cosLon = Math.cos(lon);
+  // WGS-84 observer position in ECF, matching satellite.js `geodeticToEcf`.
+  const a = 6378.137;
+  const b = 6356.7523142;
+  const f = (a - b) / a;
+  const e2 = 2 * f - f * f;
+  const normal = a / Math.sqrt(1 - e2 * sinLat * sinLat);
+  const height = observer.heightKm ?? 0;
+  return {
+    sinLat,
+    cosLat,
+    sinLon,
+    cosLon,
+    x: (normal + height) * cosLat * cosLon,
+    y: (normal + height) * cosLat * sinLon,
+    z: (normal * (1 - e2) + height) * sinLat
+  };
+}
+
+/** SGP4 at a Unix instant without building a `Date` or Julian date per sample. */
+function propagateAt(satrec: ReturnType<typeof createSatrec>, ms: number) {
+  const jd = ms / MS_PER_DAY + JULIAN_UNIX_EPOCH;
+  const state = sgp4(satrec, (jd - satrec.jdsatepoch) * MINUTES_PER_DAY);
+  return state && state.position ? state : null;
+}
+
+/** ECI state → topocentric look angles, with the observer basis precomputed. */
+function lookFromState(
+  state: NonNullable<ReturnType<typeof propagateAt>>,
+  obs: ObserverBasis,
+  ms: number
+): Sample | null {
+  const gmst = gstime(ms / MS_PER_DAY + JULIAN_UNIX_EPOCH);
+  const cosG = Math.cos(gmst);
+  const sinG = Math.sin(gmst);
+  const px = state.position.x * cosG + state.position.y * sinG;
+  const py = -state.position.x * sinG + state.position.y * cosG;
+  const pz = state.position.z;
+  const rx = px - obs.x;
+  const ry = py - obs.y;
+  const rz = pz - obs.z;
+  const topS = obs.sinLat * obs.cosLon * rx + obs.sinLat * obs.sinLon * ry - obs.cosLat * rz;
+  const topE = -obs.sinLon * rx + obs.cosLon * ry;
+  const topZ = obs.cosLat * obs.cosLon * rx + obs.cosLat * obs.sinLon * ry + obs.sinLat * rz;
+  const range = Math.sqrt(topS * topS + topE * topE + topZ * topZ);
+  if (!(range > 0)) return null;
+  const elevation = Math.asin(topZ / range);
+  const azimuth = Math.atan2(-topE, topS) + Math.PI;
+  if (!Number.isFinite(elevation) || !Number.isFinite(azimuth)) return null;
+  return {
+    ms,
+    elevationDeg: elevation * RAD_TO_DEG,
+    azimuthDeg: (azimuth * RAD_TO_DEG + 360) % 360
+  };
+}
+
 function lookAngles(
   satrec: ReturnType<typeof createSatrec>,
-  observerRad: { latitude: number; longitude: number; height: number },
-  at: Date
+  obs: ObserverBasis,
+  ms: number
 ): Sample | null {
-  const result = propagate(satrec, at);
-  if (!result || typeof result.position === "boolean") return null;
-  const ecf = eciToEcf(result.position, gstime(at));
-  const angles = ecfToLookAngles(observerRad, ecf);
-  if (!Number.isFinite(angles.elevation) || !Number.isFinite(angles.azimuth)) return null;
-  return {
-    at,
-    elevationDeg: radiansToDegrees(angles.elevation),
-    azimuthDeg: (radiansToDegrees(angles.azimuth) + 360) % 360
-  };
+  const state = propagateAt(satrec, ms);
+  return state ? lookFromState(state, obs, ms) : null;
 }
 
 function refinePeak(
   satrec: ReturnType<typeof createSatrec>,
-  observer: { latitude: number; longitude: number; height: number },
+  obs: ObserverBasis,
   middle: Sample,
   loMs: number,
   hiMs: number
@@ -89,8 +159,8 @@ function refinePeak(
   for (let i = 0; i < 12; i += 1) {
     const m1 = lo + (hi - lo) / 3;
     const m2 = hi - (hi - lo) / 3;
-    const s1 = lookAngles(satrec, observer, new Date(m1));
-    const s2 = lookAngles(satrec, observer, new Date(m2));
+    const s1 = lookAngles(satrec, obs, m1);
+    const s2 = lookAngles(satrec, obs, m2);
     if (!s1 || !s2) break;
     if (s1.elevationDeg > s2.elevationDeg) {
       hi = m2;
@@ -105,17 +175,17 @@ function refinePeak(
 
 function refineCrossing(
   satrec: ReturnType<typeof createSatrec>,
-  observer: { latitude: number; longitude: number; height: number },
+  obs: ObserverBasis,
   below: Sample,
   above: Sample,
   threshold: number
 ): Sample {
-  let lo = below.at.getTime();
-  let hi = above.at.getTime();
+  let lo = below.ms;
+  let hi = above.ms;
   let mid = above;
   for (let i = 0; i < 18; i += 1) {
     const midMs = (lo + hi) / 2;
-    const sample = lookAngles(satrec, observer, new Date(midMs));
+    const sample = lookAngles(satrec, obs, midMs);
     if (!sample) break;
     if (sample.elevationDeg >= threshold) {
       hi = midMs;
@@ -137,7 +207,7 @@ const DARK_SKY_SUN_ELEVATION_DEG = -6;
  */
 function passVisibility(
   satrec: ReturnType<typeof createSatrec>,
-  observerRad: { latitude: number; longitude: number; height: number },
+  obs: ObserverBasis,
   observer: ObserverLocation,
   startMs: number,
   peakMs: number,
@@ -163,25 +233,20 @@ function passVisibility(
   let longestMs = -1;
 
   for (const atMs of [...times].sort((a, b) => a - b)) {
-    const at = new Date(atMs);
-    const result = propagate(satrec, at);
-    if (!result || typeof result.position === "boolean") {
+    const state = propagateAt(satrec, atMs);
+    const look = state ? lookFromState(state, obs, atMs) : null;
+    if (!state || !look) {
       // A propagation hole breaks the arc; never bridge a visible stretch over it.
       runStart = null;
       continue;
     }
-    const ecf = eciToEcf(result.position, gstime(at));
-    const angles = ecfToLookAngles(observerRad, ecf);
-    if (!Number.isFinite(angles.elevation) || !Number.isFinite(angles.azimuth)) {
-      runStart = null;
-      continue;
-    }
+    const at = new Date(atMs);
     const visible =
       sunElevationDeg(observer, at) < DARK_SKY_SUN_ELEVATION_DEG &&
-      shadowFactor(result.position, sunDirectionEci(at)) > 0.5;
+      shadowFactor(state.position, sunDirectionEci(at)) > 0.5;
     skyPoints.push({
-      azimuthDeg: (radiansToDegrees(angles.azimuth) + 360) % 360,
-      elevationDeg: radiansToDegrees(angles.elevation),
+      azimuthDeg: look.azimuthDeg,
+      elevationDeg: look.elevationDeg,
       visible
     });
     if (!visible) {
@@ -232,23 +297,19 @@ export function predictPasses(
     return [];
   }
 
-  const observerRad = {
-    latitude: degreesToRadians(observer.latitudeDeg),
-    longitude: degreesToRadians(observer.longitudeDeg),
-    height: observer.heightKm ?? 0
-  };
-
-  const endMs = start.getTime() + windowHours * 3_600_000;
+  const obs = observerBasis(observer);
+  const startMs = start.getTime();
+  const endMs = startMs + windowHours * 3_600_000;
   const stepMs = stepSeconds * 1000;
   const passes: PassWindow[] = [];
 
-  let prev = lookAngles(satrec, observerRad, start);
+  let prev = lookAngles(satrec, obs, startMs);
   let pendingStart: Sample | null =
     prev && prev.elevationDeg >= minElevationDeg ? prev : null;
   let pendingPeak: Sample | null = pendingStart;
 
-  for (let atMs = start.getTime() + stepMs; atMs <= endMs; atMs += stepMs) {
-    const sample = lookAngles(satrec, observerRad, new Date(atMs));
+  for (let atMs = startMs + stepMs; atMs <= endMs; atMs += stepMs) {
+    const sample = lookAngles(satrec, obs, atMs);
     if (!sample || !prev) {
       // A propagation hole breaks the arc: never stitch the samples on either
       // side into one pass.
@@ -262,45 +323,36 @@ export function predictPasses(
     const isUp = sample.elevationDeg >= minElevationDeg;
 
     if (!wasUp && isUp) {
-      const startSample = refineCrossing(satrec, observerRad, prev, sample, minElevationDeg);
+      const startSample = refineCrossing(satrec, obs, prev, sample, minElevationDeg);
       pendingStart = startSample;
       pendingPeak = sample;
     } else if (isUp && pendingPeak && sample.elevationDeg > pendingPeak.elevationDeg) {
       pendingPeak = sample;
     } else if (wasUp && !isUp && pendingStart && pendingPeak) {
-      const endSample = refineCrossing(
-        satrec,
-        observerRad,
-        sample,
-        prev,
-        minElevationDeg
-      );
+      const endSample = refineCrossing(satrec, obs, sample, prev, minElevationDeg);
       const peak = refinePeak(
         satrec,
-        observerRad,
+        obs,
         pendingPeak,
-        Math.max(pendingStart.at.getTime(), pendingPeak.at.getTime() - stepMs),
-        Math.min(endSample.at.getTime(), pendingPeak.at.getTime() + stepMs)
+        Math.max(pendingStart.ms, pendingPeak.ms - stepMs),
+        Math.min(endSample.ms, pendingPeak.ms + stepMs)
       );
-      const startAt = pendingStart.at;
-      const peakAt = peak.at;
-      const endAt = endSample.at;
       passes.push({
-        startAt: startAt.toISOString(),
-        peakAt: peakAt.toISOString(),
-        endAt: endAt.toISOString(),
-        durationSec: Math.max(0, Math.round((endAt.getTime() - startAt.getTime()) / 1000)),
+        startAt: new Date(pendingStart.ms).toISOString(),
+        peakAt: new Date(peak.ms).toISOString(),
+        endAt: new Date(endSample.ms).toISOString(),
+        durationSec: Math.max(0, Math.round((endSample.ms - pendingStart.ms) / 1000)),
         peakElevationDeg: peak.elevationDeg,
         startAzimuthDeg: pendingStart.azimuthDeg,
         endAzimuthDeg: endSample.azimuthDeg,
         peakAzimuthDeg: peak.azimuthDeg,
         ...passVisibility(
           satrec,
-          observerRad,
+          obs,
           observer,
-          startAt.getTime(),
-          peakAt.getTime(),
-          endAt.getTime()
+          pendingStart.ms,
+          peak.ms,
+          endSample.ms
         )
       });
       pendingStart = null;
@@ -317,36 +369,27 @@ export function predictPasses(
     pendingPeak &&
     prev &&
     passes.length < maxResults &&
-    prev.at.getTime() > pendingStart.at.getTime()
+    prev.ms > pendingStart.ms
   ) {
     const peak = refinePeak(
       satrec,
-      observerRad,
+      obs,
       pendingPeak,
-      Math.max(pendingStart.at.getTime(), pendingPeak.at.getTime() - stepMs),
+      Math.max(pendingStart.ms, pendingPeak.ms - stepMs),
       // The window may end long after the last coarse peak; keep the search
       // bracket within one step so the truncated pass cannot invent a later peak.
-      Math.min(prev.at.getTime(), pendingPeak.at.getTime() + stepMs)
+      Math.min(prev.ms, pendingPeak.ms + stepMs)
     );
-    const startAt = pendingStart.at;
-    const peakAt = peak.at;
     passes.push({
-      startAt: startAt.toISOString(),
-      peakAt: peakAt.toISOString(),
-      endAt: prev.at.toISOString(),
-      durationSec: Math.max(0, Math.round((prev.at.getTime() - startAt.getTime()) / 1000)),
+      startAt: new Date(pendingStart.ms).toISOString(),
+      peakAt: new Date(peak.ms).toISOString(),
+      endAt: new Date(prev.ms).toISOString(),
+      durationSec: Math.max(0, Math.round((prev.ms - pendingStart.ms) / 1000)),
       peakElevationDeg: peak.elevationDeg,
       startAzimuthDeg: pendingStart.azimuthDeg,
       endAzimuthDeg: prev.azimuthDeg,
       peakAzimuthDeg: peak.azimuthDeg,
-      ...passVisibility(
-        satrec,
-        observerRad,
-        observer,
-        startAt.getTime(),
-        peakAt.getTime(),
-        prev.at.getTime()
-      )
+      ...passVisibility(satrec, obs, observer, pendingStart.ms, peak.ms, prev.ms)
     });
   }
 

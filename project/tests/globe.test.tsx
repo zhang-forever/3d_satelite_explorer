@@ -673,10 +673,11 @@ describe("resolveModelKey", () => {
     expect(resolveModelKey(modelObject({ noradId: "45854", name: "GALILEO 5" }))).toBe(MODEL_KEYS.galileo);
     expect(resolveModelKey(modelObject({ noradId: "45854", name: "BEIDOU-3 M1" }))).toBe(MODEL_KEYS.beidou);
     expect(resolveModelKey(modelObject({ noradId: "45854", name: "GLONASS-K1" }))).toBe(MODEL_KEYS.glonass);
+    expect(resolveModelKey(modelObject({ noradId: "20580", name: "HST" }))).toBe(MODEL_KEYS.hubble);
   });
 
   it("keeps unrelated payloads generic", () => {
-    for (const name of ["PLANET LABS", "NOAA 20 (JPSS-1)", "HST"]) {
+    for (const name of ["PLANET LABS", "NOAA 20 (JPSS-1)"]) {
       expect(resolveModelKey(modelObject({ noradId: "45854", name }))).toBe(MODEL_KEYS.genericPayload);
     }
   });

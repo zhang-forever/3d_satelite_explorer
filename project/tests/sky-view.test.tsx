@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SelectedPanel } from "@/components/ExplorerAnalysis";
 import { WatchlistPanel } from "@/components/ExplorerPanels";
 import { PlaceSelect } from "@/components/ObserverFields";
+import { skyPlotPoint } from "@/components/PassSkyPlot";
 import { SkyDome } from "@/components/SkyView";
 import { copy } from "@/lib/i18n";
 import type { PropagatedObject } from "@/lib/orbit";
@@ -78,7 +79,7 @@ afterEach(() => {
 });
 
 describe("SkyDome", () => {
-  it("plots every above-horizon object and reports clicks", () => {
+  it("groups dots into colour paths and resolves clicks and hover to the nearest object", () => {
     const onSelect = vi.fn();
     const { container } = render(
       <SkyDome
@@ -92,21 +93,40 @@ describe("SkyDome", () => {
       />
     );
 
-    const dots = container.querySelectorAll<SVGCircleElement>("[data-sky-object]");
-    expect(dots).toHaveLength(2);
-    // The selected object is painted last so it stays on top.
-    expect(dots[1].getAttribute("data-sky-object")).toBe("a");
-    expect(dots[1].classList.contains("selected")).toBe(true);
-    expect(dots[0].classList.contains("visible")).toBe(false);
-    expect(dots[0].querySelector("title")?.textContent).toContain("BETA");
+    const svg = container.querySelector("svg")!;
+    expect(svg.getAttribute("data-sky-count")).toBe("2");
+    const visiblePath = container.querySelector('[data-sky-group="visible"]')!;
+    const sunlitPath = container.querySelector('[data-sky-group="sunlit"]')!;
+    expect((visiblePath.getAttribute("d") ?? "").match(/M/g)).toHaveLength(1);
+    expect((sunlitPath.getAttribute("d") ?? "").match(/M/g)).toHaveLength(1);
+    expect(container.querySelector('[data-sky-selected="a"]')).not.toBeNull();
 
-    fireEvent.click(dots[0]);
+    const rect = {
+      left: 0,
+      top: 0,
+      width: 220,
+      height: 220,
+      right: 220,
+      bottom: 220,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    } as DOMRect;
+    svg.getBoundingClientRect = () => rect;
+    const point = skyPlotPoint(200, 20);
+
+    fireEvent.mouseMove(svg, { clientX: point.x, clientY: point.y });
+    expect(screen.getByText(/BETA · 20° SSW/)).toBeInTheDocument();
+
+    fireEvent.click(svg, { clientX: point.x, clientY: point.y });
     expect(onSelect).toHaveBeenCalledWith("b");
   });
 
   it("renders the empty dome without dots", () => {
     const { container } = render(<SkyDome t={t} objects={[]} />);
-    expect(container.querySelectorAll("[data-sky-object]")).toHaveLength(0);
+    expect(container.querySelector("svg")?.getAttribute("data-sky-count")).toBe("0");
+    expect(container.querySelectorAll("[data-sky-group]")).toHaveLength(3);
+    expect(container.querySelector('[data-sky-group="visible"]')?.getAttribute("d")).toBe("");
     expect(screen.getByRole("img", { name: "Sky now" })).toBeInTheDocument();
   });
 });

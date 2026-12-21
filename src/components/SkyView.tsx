@@ -6,7 +6,7 @@
  * the full-stage overlay. No extra propagation: the renderer already holds the
  * Earth-fixed position and velocity of every visible object.
  */
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { Eye, X } from "lucide-react";
 
@@ -64,7 +64,23 @@ type SkyDomeProps = {
   className?: string;
 };
 
-/** All-sky polar plot: zenith at centre, horizon on the rim, north up. */
+const DOT_STYLES = {
+  visible: { color: "#fbbf24", width: 4.2 },
+  sunlit: { color: "#60a5fa", width: 3 },
+  eclipsed: { color: "#64748b", width: 2.2 }
+} as const;
+
+type SkyDotGroup = keyof typeof DOT_STYLES;
+
+/**
+ * All-sky polar plot: zenith at centre, horizon on the rim, north up.
+ *
+ * Dots collapse into three colour-grouped SVG paths (a zero-length `h.01`
+ * stroke per dot with a round cap). Updating a handful of attributes per tick
+ * is far cheaper than reconciling 1,400 React <circle> nodes, which showed up
+ * as ~50 ms long tasks while the sky overlay was open. Click and hover resolve
+ * to the nearest dot in plot coordinates.
+ */
 export const SkyDome = memo(function SkyDome({
   t,
   objects,
@@ -75,18 +91,81 @@ export const SkyDome = memo(function SkyDome({
   const cx = SKY_PLOT_CENTER;
   const cy = SKY_PLOT_CENTER;
   const R = SKY_PLOT_RADIUS;
-  // Paint the selection last so it stays on top of denser fields.
-  const ordered = selectedId
-    ? [...objects.filter((object) => object.id !== selectedId), ...objects.filter((object) => object.id === selectedId)]
-    : objects;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+
+  const { paths, points } = useMemo(() => {
+    const nextPaths: Record<SkyDotGroup, string> = { visible: "", sunlit: "", eclipsed: "" };
+    const nextPoints: Array<{ id: string; x: number; y: number }> = [];
+    for (const object of objects) {
+      const point = skyPlotPoint(object.azimuthDeg, object.elevationDeg, cx, cy, R);
+      const group: SkyDotGroup = object.visible
+        ? "visible"
+        : object.sunlit
+          ? "sunlit"
+          : "eclipsed";
+      nextPaths[group] += `M${point.x.toFixed(1)} ${point.y.toFixed(1)}h.01`;
+      nextPoints.push({ id: object.id, x: point.x, y: point.y });
+    }
+    return { paths: nextPaths, points: nextPoints };
+  }, [objects, cx, cy, R]);
+
+  const selected = selectedId
+    ? objects.find((object) => object.id === selectedId)
+    : undefined;
+  const hovered = hoverId ? objects.find((object) => object.id === hoverId) : undefined;
+
+  const nearestId = (clientX: number, clientY: number) => {
+    const element = svgRef.current;
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const x = ((clientX - rect.left) / rect.width) * SKY_PLOT_SIZE;
+    const y = ((clientY - rect.top) / rect.height) * SKY_PLOT_SIZE;
+    let best: string | null = null;
+    let bestDist = 7 * 7;
+    for (const point of points) {
+      const dx = point.x - x;
+      const dy = point.y - y;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = point.id;
+      }
+    }
+    return best;
+  };
+
+  const selectedPoint = selected
+    ? skyPlotPoint(selected.azimuthDeg, selected.elevationDeg, cx, cy, R)
+    : null;
 
   return (
     <svg
+      ref={svgRef}
       className={clsx("sky-dome", className)}
       viewBox={`0 0 ${SKY_PLOT_SIZE} ${SKY_PLOT_SIZE}`}
       role="img"
       aria-label={t.skyNow}
       data-sky-count={objects.length}
+      style={onSelect ? { cursor: "crosshair" } : undefined}
+      onClick={
+        onSelect
+          ? (event) => {
+              const id = nearestId(event.clientX, event.clientY);
+              if (id) onSelect(id);
+            }
+          : undefined
+      }
+      onMouseMove={
+        onSelect
+          ? (event) => {
+              const id = nearestId(event.clientX, event.clientY);
+              setHoverId((current) => (current === id ? current : id));
+            }
+          : undefined
+      }
+      onMouseLeave={onSelect ? () => setHoverId(null) : undefined}
     >
       <circle className="sky-plot-horizon" cx={cx} cy={cy} r={R} />
       {[30, 60].map((elevation) => (
@@ -116,30 +195,46 @@ export const SkyDome = memo(function SkyDome({
         {t.zenith}
       </text>
 
-      {ordered.map((object) => {
-        const point = skyPlotPoint(object.azimuthDeg, object.elevationDeg, cx, cy, R);
-        const selected = object.id === selectedId;
-        return (
-          <circle
-            key={object.id}
-            data-sky-object={object.id}
-            className={clsx(
-              "sky-dome-dot",
-              object.visible ? "visible" : object.sunlit ? "sunlit" : "eclipsed",
-              selected && "selected",
-              onSelect && "interactive"
-            )}
-            cx={point.x}
-            cy={point.y}
-            r={selected ? 3.4 : object.visible ? 2.2 : 1.5}
-            onClick={onSelect ? () => onSelect(object.id) : undefined}
-          >
-            <title>
-              {`${object.name} · ${object.elevationDeg.toFixed(0)}° ${azimuthToCompass(object.azimuthDeg)} · ${formatNumber(object.rangeKm, 0)} km`}
-            </title>
-          </circle>
-        );
-      })}
+      {(Object.keys(DOT_STYLES) as SkyDotGroup[]).map((group) => (
+        <path
+          key={group}
+          data-sky-group={group}
+          d={paths[group]}
+          fill="none"
+          stroke={DOT_STYLES[group].color}
+          strokeWidth={DOT_STYLES[group].width}
+          strokeLinecap="round"
+        />
+      ))}
+      {selected && selectedPoint ? (
+        <circle
+          data-sky-selected={selected.id}
+          className="sky-dome-dot selected"
+          cx={selectedPoint.x}
+          cy={selectedPoint.y}
+          r={3.4}
+          fill={
+            selected.visible
+              ? DOT_STYLES.visible.color
+              : selected.sunlit
+                ? DOT_STYLES.sunlit.color
+                : DOT_STYLES.eclipsed.color
+          }
+          stroke="#ffffff"
+          strokeWidth={1.4}
+        />
+      ) : null}
+      {hovered ? (
+        <text
+          x={4}
+          y={12}
+          fontSize={10}
+          fill="currentColor"
+          pointerEvents="none"
+        >
+          {`${hovered.name} · ${hovered.elevationDeg.toFixed(0)}° ${azimuthToCompass(hovered.azimuthDeg)}`}
+        </text>
+      ) : null}
     </svg>
   );
 });

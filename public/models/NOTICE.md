@@ -8,6 +8,7 @@ synchronous fallback.
 |---|---|---|
 | `iss.glb` | NASA 3D Resources — *International Space Station (ISS) (A)* (`nasa/NASA-3D-Resources`) | NASA. Not subject to US copyright; credit NASA. NASA insignia and logos are not used, and no NASA endorsement is implied. |
 | `payload.glb` | NASA 3D Resources — *Landsat 8* (`nasa/NASA-3D-Resources`) | NASA. Not subject to US copyright; credit NASA. No endorsement implied. |
+| `hubble.glb` | NASA 3D Resources — *Hubble Space Telescope (A)* (`nasa/NASA-3D-Resources`) | NASA. Not subject to US copyright; credit NASA. No endorsement implied. |
 | `css.glb` | `Flowm/satvis-3d-models` — generated from published dimensions (`generators/tiangong.ts`) | MIT © 2018 Florian Mauracher. Built from published dimensions. |
 | `starlink.glb` | `Flowm/satvis-3d-models` — generated (`generators/starlink.ts`) | MIT © 2018 Florian Mauracher. Built from published dimensions. |
 | `oneweb.glb` | `Flowm/satvis-3d-models` — generated (`generators/oneweb.ts`) | MIT © 2018 Florian Mauracher. Built from published dimensions. |

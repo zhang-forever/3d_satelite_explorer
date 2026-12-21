@@ -41,7 +41,7 @@
 **🌍 3D Globe (Three.js)**
 - Textured Earth with normal and specular maps, drifting clouds, atmospheric glow, and a procedural starfield.
 - Full-catalog rendering (all **20,000+** loaded objects): lightweight instanced meshes per class (payload, rocket body, debris, unknown) plus an additive glow layer.
-- **Detailed 3D chase models.** Clicking an object flies the camera to it and streams a real GLB model on demand — NASA's ISS and Landsat 8 models, and MIT-licensed satvis models for Tiangong/CSS, Starlink, OneWeb, GPS, GLONASS, Galileo and BeiDou — with procedural fallbacks. The Draco decoder and model bytes are lazy-loaded, so they never touch first load. Credits and licences: [`public/models/NOTICE.md`](public/models/NOTICE.md).
+- **Detailed 3D chase models.** Clicking an object flies the camera to it and streams a real GLB model on demand — NASA's ISS, Hubble and Landsat 8 models, and MIT-licensed satvis models for Tiangong/CSS, Starlink, OneWeb, GPS, GLONASS, Galileo and BeiDou — with procedural fallbacks. The Draco decoder and model bytes are lazy-loaded, so they never touch first load. Credits and licences: [`public/models/NOTICE.md`](public/models/NOTICE.md).
 - **Zoom-aware detail.** At overview and search-focus distances only the glow layer is drawn; the 20k instanced meshes appear at true close range, and background glow dots shrink and dim while chasing so the detailed model stays centre stage.
 - **Eclipse shading** dims objects inside Earth's shadow, and a day/night terminator great circle is drawn from the Sun's sub-solar point.
 - Click any object to select it (GPU raycasting). The camera auto-rotates with damped `OrbitControls`.
@@ -90,6 +90,12 @@ The scene updates once per second with the full ~20k-object catalog on screen. T
   (≈2× faster than before) and the full catalog finishes a moment later.
 - **Lazy models.** GLB chase models and the Draco decoder are fetched only when
   a chase starts, leaving the initial JS/data payload unchanged.
+- **Analysis off the critical path.** Pass prediction calls SGP4 directly from
+  numeric Julian dates (~2–4× faster) and the all-sky dome draws three
+  colour-grouped SVG paths instead of 1,400 DOM circles, removing the 55–70 ms
+  long tasks it used to cause. The scene store caches pooled visible views per
+  version, unchanged instance colours are not re-uploaded each tick, and the
+  render loop keeps its group list instead of allocating per frame.
 - **Struct-of-arrays propagation.** The worker writes into reusable
   `Float32Array` buffers (`propagateBatch`) and posts one flat snapshot per
   update instead of allocating 20,000 objects; the main thread patches a pool
@@ -288,7 +294,7 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 **🌍 3D 地球 (Three.js)**
 - 带法线/高光贴图的地球、动态云层、大气辉光，以及程序生成的星空。
 - 全量渲染已加载的 **20,000+** 个物体：按类型使用轻量实例化几何体（载荷、火箭体、碎片、未知）并叠加辉光点层。
-- **高细节 3D 跟随模型**：点击物体后镜头飞近并按需加载真实 GLB 模型——NASA 的 ISS 与 Landsat 8，以及 MIT 许可的 satvis 天宫（CSS）、Starlink、OneWeb、GPS、GLONASS、Galileo、北斗模型；加载失败时保留程序化模型兜底。Draco 解码器与模型文件均为懒加载，不占用首屏。署名与许可见 [`public/models/NOTICE.md`](public/models/NOTICE.md)。
+- **高细节 3D 跟随模型**：点击物体后镜头飞近并按需加载真实 GLB 模型——NASA 的 ISS、Hubble 与 Landsat 8，以及 MIT 许可的 satvis 天宫（CSS）、Starlink、OneWeb、GPS、GLONASS、Galileo、北斗模型；加载失败时保留程序化模型兜底。Draco 解码器与模型文件均为懒加载，不占用首屏。署名与许可见 [`public/models/NOTICE.md`](public/models/NOTICE.md)。
 - **按缩放层级切换细节**：远景与搜索聚焦距离只绘制辉光点层，真正拉近后才显示 2 万个实例网格；跟随模式下背景光点自动缩小减淡，突出细节模型。
 - **地影遮蔽**：处于地球阴影中的物体自动变暗，并根据太阳直下点绘制昼夜分界的大圆。
 - 点击任意物体即可选中（GPU 射线拾取）；相机自动旋转，`OrbitControls` 带阻尼。
@@ -331,6 +337,7 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 
 - **更快首屏。** 在 HTML 头部预加载 `active.json` 与地球贴图；贴图转为 WebP（比原 JPEG/PNG 小约 55%）；等待首个传播快照真正显示后才在后台预加载其余 17 个分组，避免它们与首帧争抢网络与 Worker。18 个目录的构建下首屏物体约 2–3 秒出现（约提速 2 倍），随后很快补齐全部目录。
 - **懒加载模型。** GLB 跟随模型与 Draco 解码器仅在开始跟随时请求，不增加首屏 JS/数据量。
+- **分析计算不阻塞主线程。** 过境预测直接用数值儒略日调用 SGP4（提速约 2–4 倍）；全天穹顶改用 3 条按颜色分组的 SVG 路径代替约 1,400 个 DOM 圆点，消除了原先 55–70 ms 的长任务。场景 store 按版本缓存可见对象池，未变化的实例颜色不再逐帧重传，渲染循环也不再每帧分配分组数组。
 - **结构体拆分数组（SoA）传播。** Worker 把结果写入可复用的 `Float32Array` 缓冲（`propagateBatch`），
   每次更新只投递一份扁平快照，而不是分配 20,000 个新对象；主线程用对象池原地回填。
   TypedArray 在线程间传递仍有复制和分配，实际帧率取决于设备和加载规模。

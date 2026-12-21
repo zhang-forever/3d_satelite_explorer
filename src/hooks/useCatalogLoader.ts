@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { AVAILABLE_CATALOGS, catalogsDataUrl, groupDataUrl, IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
-import { CUSTOM_CATALOG } from "@/lib/catalogs";
+import { CUSTOM_CATALOG, type CatalogDefinition } from "@/lib/catalogs";
 import { isOmmRecord as isStrictOmmRecord } from "@/lib/orbit";
 import { MAX_CUSTOM_RECORDS } from "@/lib/tle";
 import type { OmmRecord } from "@/lib/orbit";
@@ -286,6 +286,122 @@ export function useCatalogLoader(options: CatalogLoaderOptions = {}) {
     }
   };
 
+  /**
+   * Snapshot builds ship every group as a static file, so the background wave
+   * can fetch all remaining groups in parallel and commit them in ONE state
+   * update. That re-indexes the catalog and re-propagates the worker once
+   * instead of 17 times, cutting full-catalog load time dramatically.
+   */
+  const loadSnapshotGroups = async (catalogs: CatalogDefinition[]) => {
+    if (catalogs.length === 0) return;
+    const controllers = new Map<string, AbortController>();
+    setLoadingGroups((current) => {
+      const next = { ...current };
+      for (const catalog of catalogs) next[catalog.id] = true;
+      return next;
+    });
+    setLoadErrors((current) => {
+      const next = { ...current };
+      for (const catalog of catalogs) delete next[catalog.id];
+      return next;
+    });
+    const results = await Promise.all(
+      catalogs.map(async (catalog) => {
+        const controller = new AbortController();
+        controllers.set(catalog.id, controller);
+        groupRequestsRef.current.set(catalog.id, controller);
+        let timedOut = false;
+        const timeout = window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, DATA_REQUEST_TIMEOUT_MS);
+        try {
+          const response = await fetch(groupDataUrl(catalog.id), { signal: controller.signal });
+          const payload = await readApiResponse(response);
+          if (
+            !isApiObject(payload.group) ||
+            payload.group.id !== catalog.id ||
+            !Array.isArray(payload.records) ||
+            !payload.records.every(isOmmRecord)
+          ) {
+            throw new Error("Invalid GP catalog response");
+          }
+          return { catalog, payload, error: null as string | null };
+        } catch (error) {
+          return {
+            catalog,
+            payload: null,
+            error: timedOut
+              ? "Data request timed out"
+              : error instanceof Error
+                ? error.message
+                : "Unable to load catalog"
+          };
+        } finally {
+          window.clearTimeout(timeout);
+        }
+      })
+    );
+
+    const nextGroups = { ...loadedGroupsRef.current };
+    const errors: Record<string, string> = {};
+    const loadedIds = new Set<string>();
+    const summaries = new Map<string, { count: number; payload: Record<string, unknown> }>();
+    for (const { catalog, payload, error } of results) {
+      if (groupRequestsRef.current.get(catalog.id) !== controllers.get(catalog.id)) continue;
+      groupRequestsRef.current.delete(catalog.id);
+      if (unloadedGroupsRef.current.has(catalog.id)) continue;
+      if (!payload) {
+        if (error) errors[catalog.id] = error;
+        continue;
+      }
+      const data = payload as Record<string, unknown>;
+      loadedIds.add(catalog.id);
+      nextGroups[catalog.id] = {
+        catalog,
+        records: data.records as OmmRecord[],
+        fetchedAt: typeof data.fetchedAt === "string" ? data.fetchedAt : null,
+        checkedAt: typeof data.checkedAt === "string" ? data.checkedAt : null,
+        sourceUpdatedAt: typeof data.sourceUpdatedAt === "string" ? data.sourceUpdatedAt : null,
+        stale: Boolean(data.stale),
+        cacheState: typeof data.cacheState === "string" ? data.cacheState : "snapshot",
+        error: typeof data.error === "string" ? data.error : null,
+        source: data.source === "bundled" ? "bundled" : undefined
+      };
+      summaries.set(catalog.id, { count: (data.records as OmmRecord[]).length, payload: data });
+    }
+    loadedGroupsRef.current = nextGroups;
+    setLoadedGroups(nextGroups);
+    if (Object.keys(errors).length > 0) {
+      setLoadErrors((current) => ({ ...current, ...errors }));
+    }
+    if (loadedIds.size > 0) setCatalogError(null);
+    setCatalogs((current) =>
+      current.map((catalog) => {
+        const summary = summaries.get(catalog.id);
+        if (!summary) return catalog;
+        const data = summary.payload;
+        return {
+          ...catalog,
+          cachedCount: summary.count,
+          fetchedAt: typeof data.fetchedAt === "string" ? data.fetchedAt : catalog.fetchedAt,
+          checkedAt: typeof data.checkedAt === "string" ? data.checkedAt : null,
+          sourceUpdatedAt:
+            typeof data.sourceUpdatedAt === "string" ? data.sourceUpdatedAt : catalog.sourceUpdatedAt,
+          stale: Boolean(data.stale),
+          error: typeof data.error === "string" ? data.error : null
+        };
+      })
+    );
+    setLoadingGroups((current) => {
+      const next = { ...current };
+      for (const catalog of catalogs) {
+        if (groupRequestsRef.current.get(catalog.id) === undefined) next[catalog.id] = false;
+      }
+      return next;
+    });
+  };
+
   const unloadGroup = (groupId: string) => {
     clearStaleRetry(groupId);
     unloadedGroupsRef.current.add(groupId);
@@ -349,6 +465,10 @@ export function useCatalogLoader(options: CatalogLoaderOptions = {}) {
           !loadedGroupsRef.current[catalog.id] &&
           !unloadedGroupsRef.current.has(catalog.id)
       );
+      if (IS_SNAPSHOT_MODE) {
+        if (queue.length > 0) void loadSnapshotGroups(queue);
+        return;
+      }
       let next = 0;
       let active = 0;
       const pump = () => {
@@ -429,6 +549,16 @@ export function useCatalogLoader(options: CatalogLoaderOptions = {}) {
   };
 
   const loadAllGroups = () => {
+    if (IS_SNAPSHOT_MODE) {
+      const queue = AVAILABLE_CATALOGS.filter(
+        (catalog) =>
+          !catalog.virtual &&
+          !groupRequestsRef.current.has(catalog.id) &&
+          !loadedGroupsRef.current[catalog.id]
+      );
+      if (queue.length > 0) void loadSnapshotGroups(queue);
+      return;
+    }
     for (const catalog of AVAILABLE_CATALOGS) {
       if (catalog.virtual || loadingGroups[catalog.id]) continue;
       if (!loadedGroups[catalog.id]) void loadGroup(catalog.id, Boolean(loadErrors[catalog.id]));

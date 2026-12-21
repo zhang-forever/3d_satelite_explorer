@@ -167,6 +167,9 @@ export class SceneStore {
   private visibleCount = 0;
   /** Reused array handed to the renderer; its entries are the pooled views. */
   private visibleViews: PropagatedObject[] = [];
+  /** Version at which `visibleViews` / `visibleMetaRows` were last synced. */
+  private viewsSyncedVersion = -1;
+  private visibleMetaRows: RecordMeta[] = [];
 
   // -- useSyncExternalStore contract ---------------------------------------
 
@@ -524,10 +527,16 @@ export class SceneStore {
    */
   getVisibleObjects(): PropagatedObject[] {
     const out = this.visibleViews;
+    if (this.viewsSyncedVersion === this.version) return out;
     const slots = this.slotsByVisibility;
     for (let slot = 0; slot < this.visibleCount; slot += 1) {
       out[slot] = this.syncView(slots[slot]);
     }
+    this.visibleMetaRows = new Array(this.visibleCount);
+    for (let slot = 0; slot < this.visibleCount; slot += 1) {
+      this.visibleMetaRows[slot] = this.recordMeta[slots[slot]];
+    }
+    this.viewsSyncedVersion = this.version;
     return out;
   }
 
@@ -537,11 +546,8 @@ export class SceneStore {
   }
 
   getVisibleMeta(): RecordMeta[] {
-    const rows: RecordMeta[] = [];
-    for (let slot = 0; slot < this.visibleCount; slot += 1) {
-      rows.push(this.recordMeta[this.slotsByVisibility[slot]]);
-    }
-    return rows;
+    if (this.viewsSyncedVersion !== this.version) this.getVisibleObjects();
+    return this.visibleMetaRows;
   }
 
   hasRecord(id: string) {

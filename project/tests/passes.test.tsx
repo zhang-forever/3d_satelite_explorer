@@ -48,10 +48,11 @@ vi.mock("@/lib/passes", async (importOriginal) => {
 });
 
 /**
- * `propagate` is wrapped so a test can punch a single-sample hole in the arc
- * (returning `false`, which SGP4 uses for a failed epoch) and verify that pass
- * detection does not stitch across it. Everything else delegates to the real
- * implementation.
+ * `propagate` and `sgp4` are wrapped so a test can punch a single-sample hole
+ * in the arc (returning `false`, which SGP4 uses for a failed epoch) and verify
+ * that pass detection does not stitch across it. Everything else delegates to
+ * the real implementation. `predictPasses` calls `sgp4` directly with minutes
+ * since epoch; the wrapper reconstructs the UTC instant for the override.
  */
 const satelliteMock = vi.hoisted(() => ({
   override: null as null | ((at: Date) => unknown)
@@ -65,7 +66,20 @@ vi.mock("satellite.js", async (importOriginal) => {
       ? actual.propagate(satrec, at)
       : (overridden as ReturnType<typeof actual.propagate>);
   };
-  return { ...actual, propagate: propagate as typeof actual.propagate };
+  const sgp4 = (satrec: Parameters<typeof actual.sgp4>[0], tsince: number) => {
+    const at = new Date(
+      Math.round((tsince / 1440 + satrec.jdsatepoch - 2440587.5) * 86_400_000)
+    );
+    const overridden = satelliteMock.override?.(at);
+    return overridden === undefined
+      ? actual.sgp4(satrec, tsince)
+      : (overridden as ReturnType<typeof actual.sgp4>);
+  };
+  return {
+    ...actual,
+    propagate: propagate as typeof actual.propagate,
+    sgp4: sgp4 as typeof actual.sgp4
+  };
 });
 
 /**

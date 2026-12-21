@@ -1107,12 +1107,15 @@ input[type="checkbox"] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px;
+  padding: 2px 4px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  /* The legend container ignores pointer events so it does not block the globe;
+     the toggle (like the mode buttons) opts back in. */
+  pointer-events: auto;
 }
 
 .legend-toggle:hover {
@@ -1293,8 +1296,25 @@ input[type="checkbox"] {
     border-radius: 14px;
   }
 
+  .timeline-steps {
+    justify-content: space-between;
+    gap: 4px;
+    overflow-x: visible;
+  }
+
   .timeline-step {
     height: 28px;
+    flex: 1 1 auto;
+    padding: 0 4px;
+    font-size: 9.5px;
+    text-align: center;
+  }
+
+  /* The two ±1 day steps are rare on a phone and squeezed the row into a
+     clipped scroll; the date picker covers that jump in one tap. */
+  .timeline-step:first-child,
+  .timeline-step:last-child {
+    display: none;
   }
 
   .legend {

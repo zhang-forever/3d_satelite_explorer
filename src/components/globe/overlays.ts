@@ -150,12 +150,16 @@ export function createGlobeOverlays(): GlobeOverlays {
   let hasGround = false;
   let hasSelection = false;
   let hasFootprint = false;
+  let hasObserver = false;
 
   const refreshVisibility = () => {
     primary.line.visible = !following && hasTrack;
     secondary.line.visible = !following && hasSecondary;
     ground.line.visible = !following && hasGround;
     selectedSprite.visible = !following && hasSelection;
+    // The observer sphere is tiny at globe scale but huge in the chase close-up
+    // (and depthTest-free), so it steps aside with the other globe overlays.
+    observerMarker.visible = !following && hasObserver;
     // Coverage is a close-up aid: it appears only while chasing.
     footprintLine.visible = following && hasFootprint;
     footprintBand.visible = following && hasFootprint;
@@ -317,7 +321,8 @@ export function createGlobeOverlays(): GlobeOverlays {
       !Number.isFinite(observer.latitudeDeg) ||
       !Number.isFinite(observer.longitudeDeg)
     ) {
-      observerMarker.visible = false;
+      hasObserver = false;
+      refreshVisibility();
       return;
     }
     const lat = (observer.latitudeDeg * Math.PI) / 180;
@@ -327,7 +332,8 @@ export function createGlobeOverlays(): GlobeOverlays {
       OBSERVER_RADIUS * Math.sin(lat),
       -OBSERVER_RADIUS * Math.cos(lat) * Math.sin(lon)
     );
-    observerMarker.visible = true;
+    hasObserver = true;
+    refreshVisibility();
   };
 
   const updateSelection = (object: PropagatedObject | null) => {

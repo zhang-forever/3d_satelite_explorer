@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ExplorerSearch, ExplorerTools } from "@/components/ExplorerChrome";
+import { ExplorerLegend, ExplorerSearch, ExplorerTools } from "@/components/ExplorerChrome";
 import { useObserverLocation } from "@/hooks/useOrbitAnalysis";
 import { OBSERVER_LAT_KEY, OBSERVER_LON_KEY, MIN_ELEVATION_KEY } from "@/lib/explorer-types";
 import { copy } from "@/lib/i18n";
@@ -217,5 +217,19 @@ describe("ranked search", () => {
     expect(store.getSearchResults(10, "starlink").map((object) => object.objectId)).toEqual([
       "2019-029F"
     ]);
+  });
+});
+
+describe("collapsible legend", () => {
+  it("starts collapsed with its items in the DOM and toggles aria-expanded", () => {
+    render(<ExplorerLegend t={copy.en} locale="en" colorMode="class" />);
+    const toggle = screen.getByRole("button", { name: `Expand ${copy.en.legend}` });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(copy.en.debris)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: `Collapse ${copy.en.legend}` })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
   });
 });
