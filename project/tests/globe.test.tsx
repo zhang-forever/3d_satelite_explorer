@@ -15,7 +15,12 @@ import {
   shadowDim
 } from "@/components/globe/glow";
 import { createGroup, ensureCapacity, extrapolationSeconds } from "@/components/globe/instancing";
-import { MODEL_KEYS, resolveModelKey } from "@/components/globe/models";
+import {
+  MODEL_ASSETS,
+  MODEL_KEYS,
+  createSatelliteModels,
+  resolveModelKey
+} from "@/components/globe/models";
 import { ensureLineCapacity } from "@/components/globe/overlays";
 import { OBJECT_CLASS_COLORS, sunDirectionScene, type PropagatedObject } from "@/lib/orbit";
 import { SceneStore } from "@/lib/sceneStore";
@@ -397,7 +402,11 @@ describe("globe live selection and resource cleanup", () => {
     expect(mesh.visible).toBe(false);
 
     const camera = state.render.mock.calls.at(-1)![1] as THREE.PerspectiveCamera;
+    // Search-focus distance (~2.6) still hides them; true close range shows them.
     camera.position.set(0, 0, 2.5);
+    scene = currentScene();
+    expect(mesh.visible).toBe(false);
+    camera.position.set(0, 0, 1.8);
     scene = currentScene();
     expect(mesh.visible).toBe(true);
   });
@@ -629,16 +638,27 @@ function modelObject(overrides: Partial<PropagatedObject> = {}): PropagatedObjec
   };
 }
 
+describe("detailed model assets", () => {
+  it("registers a procedural fallback group for every lazy GLB model", () => {
+    const models = createSatelliteModels();
+    for (const key of Object.keys(MODEL_ASSETS)) {
+      expect(models[key]).toBeInstanceOf(THREE.Group);
+      expect(MODEL_ASSETS[key].url).toMatch(/^models\/[a-z]+\.glb$/);
+      expect(MODEL_ASSETS[key].maxSize).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("resolveModelKey", () => {
-  it("keeps Tianhe (48274) on the station model, not Starlink", () => {
+  it("keeps Tianhe (48274) on the Chinese station model, not Starlink", () => {
     expect(resolveModelKey(modelObject({ noradId: "48274", name: "TIANHE CORE MODULE" }))).toBe(
-      MODEL_KEYS.iss
+      MODEL_KEYS.css
     );
   });
 
-  it("keeps the ISS on the station model", () => {
+  it("keeps the ISS and CSS on their station models", () => {
     expect(resolveModelKey(modelObject({ noradId: "25544", name: "ISS (ZARYA)" }))).toBe(MODEL_KEYS.iss);
-    expect(resolveModelKey(modelObject({ noradId: "90000", name: "CSS (TIANHE)" }))).toBe(MODEL_KEYS.iss);
+    expect(resolveModelKey(modelObject({ noradId: "90000", name: "CSS (TIANHE)" }))).toBe(MODEL_KEYS.css);
   });
 
   it("only treats the Starlink name as Starlink", () => {
@@ -647,8 +667,16 @@ describe("resolveModelKey", () => {
     );
   });
 
-  it("no longer hijacks other 43000-49999 payloads as Starlink", () => {
-    for (const name of ["GPS BIIR-2 (PRN 13)", "ONEWEB-0012", "GALILEO 5", "BEIDOU-3 M1", "PLANET LABS"]) {
+  it("routes constellations to their own detailed models", () => {
+    expect(resolveModelKey(modelObject({ noradId: "45854", name: "GPS BIIR-2 (PRN 13)" }))).toBe(MODEL_KEYS.gps);
+    expect(resolveModelKey(modelObject({ noradId: "45854", name: "ONEWEB-0012" }))).toBe(MODEL_KEYS.oneweb);
+    expect(resolveModelKey(modelObject({ noradId: "45854", name: "GALILEO 5" }))).toBe(MODEL_KEYS.galileo);
+    expect(resolveModelKey(modelObject({ noradId: "45854", name: "BEIDOU-3 M1" }))).toBe(MODEL_KEYS.beidou);
+    expect(resolveModelKey(modelObject({ noradId: "45854", name: "GLONASS-K1" }))).toBe(MODEL_KEYS.glonass);
+  });
+
+  it("keeps unrelated payloads generic", () => {
+    for (const name of ["PLANET LABS", "NOAA 20 (JPSS-1)", "HST"]) {
       expect(resolveModelKey(modelObject({ noradId: "45854", name }))).toBe(MODEL_KEYS.genericPayload);
     }
   });

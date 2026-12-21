@@ -5,7 +5,7 @@ import path from "node:path";
 import { CATALOGS, type CatalogDefinition } from "@/lib/catalogs";
 import { isOmmArray, parseOmmEpoch, type OmmRecord } from "@/lib/orbit";
 
-export type CacheState = "hit" | "updated" | "stale" | "miss";
+type CacheState = "hit" | "updated" | "stale" | "miss";
 
 export type CachedGpPayload = {
   group: CatalogDefinition;
@@ -30,7 +30,7 @@ type StoredPayload = Omit<CachedGpPayload, "group" | "cacheState" | "stale" | "s
   blockedStatus: 403 | 404 | null;
 };
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 type GetGpOptions = {
   fetchImpl?: FetchLike;
@@ -146,7 +146,7 @@ async function readStoredFile(file: string, groupId: string) {
   return parsed;
 }
 
-export async function readCachedGp(
+async function readCachedGp(
   group: CatalogDefinition,
   cacheDir = getCacheDirectory(),
   allowFallback = false

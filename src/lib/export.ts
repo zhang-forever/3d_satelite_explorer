@@ -10,7 +10,7 @@ import type { RecordMeta } from "@/lib/explorer-types";
 import type { PropagatedObject, RendezvousScanHit } from "@/lib/orbit";
 import type { PassWindow } from "@/lib/passes";
 
-export type CsvValue = string | number | boolean | null | undefined;
+type CsvValue = string | number | boolean | null | undefined;
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
@@ -23,16 +23,16 @@ export function csvCell(value: CsvValue): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function toCsv(rows: CsvValue[][]): string {
+function toCsv(rows: CsvValue[][]): string {
   return `${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
 
-export type CatalogExportRow = {
+type CatalogExportRow = {
   object: PropagatedObject;
   meta?: RecordMeta | null;
 };
 
-export type CatalogCsvOptions = {
+type CatalogCsvOptions = {
   /** Human-readable group name; falls back to the group id. */
   groupLabel?: (groupId: string) => string;
 };

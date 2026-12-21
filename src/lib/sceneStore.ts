@@ -72,7 +72,7 @@ function searchRank(
   return -1;
 }
 
-export const DEFAULT_SCENE_FILTERS: SceneFilters = {
+const DEFAULT_SCENE_FILTERS: SceneFilters = {
   query: "",
   classFilter: "all",
   showDebris: true,

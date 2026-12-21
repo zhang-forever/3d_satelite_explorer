@@ -10,12 +10,12 @@ import { sunDirectionScene, type Vector3 } from "@/lib/orbit";
 
 // Local copies live under /public/textures so the app works fully offline.
 // Sourced once from threejs.org/examples/textures/planets/ — see README attribution.
-const EARTH_COLOR = publicAssetUrl("/textures/earth_atmos_2048.jpg");
-const EARTH_NORMAL = publicAssetUrl("/textures/earth_normal_2048.jpg");
-const EARTH_SPECULAR = publicAssetUrl("/textures/earth_specular_2048.jpg");
-const EARTH_CLOUDS = publicAssetUrl("/textures/earth_clouds_1024.png");
+const EARTH_COLOR = publicAssetUrl("/textures/earth_atmos_2048.webp");
+const EARTH_NORMAL = publicAssetUrl("/textures/earth_normal_2048.webp");
+const EARTH_SPECULAR = publicAssetUrl("/textures/earth_specular_2048.webp");
+const EARTH_CLOUDS = publicAssetUrl("/textures/earth_clouds_1024.webp");
 // NASA Black Marble 2016 night lights, public domain (see README attribution).
-const EARTH_NIGHT = publicAssetUrl("/textures/earth_night_2048.jpg");
+const EARTH_NIGHT = publicAssetUrl("/textures/earth_night_2048.webp");
 
 const STAR_COUNT = 1800;
 /** Radians per second: one slow drift so clouds move the same at any frame rate. */

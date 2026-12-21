@@ -106,7 +106,10 @@ export default function ExplorerShell() {
   // client-side fallback once running, and a stored choice always wins.
   const [locale, setLocale] = usePersistentState<Locale>(LOCALE_KEY, "zh", initialLocale());
   const t = copy[locale];
-  const loader = useCatalogLoader();
+  // One external data store per explorer; created before the loader so the
+  // first visible snapshot can gate background catalog preloading.
+  const [store] = useState(() => new SceneStore());
+  const loader = useCatalogLoader({ preloadStore: store });
   const {
     catalogs,
     catalogError,
@@ -150,8 +153,6 @@ export default function ExplorerShell() {
   const [wallMinuteMs, setWallMinuteMs] = useState(() => quantizeDown(Date.now(), 60_000));
   const globeRef = useRef<GlobeSceneHandle>(null);
   const stageRef = useRef<HTMLElement>(null);
-  /** One external data store per explorer; never rebuilt on render. */
-  const [store] = useState(() => new SceneStore());
   const selectedIdRef = useRef(selectedId);
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -476,14 +477,14 @@ export default function ExplorerShell() {
     (alert: PassAlert) => {
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
       const start = alert.pass.visibleStartAt ?? alert.pass.startAt;
-      const body = `${formatDateTimeShort(start)} · ${Math.round(alert.pass.peakElevationDeg)}° · ${azimuthToCompass(alert.pass.startAzimuthDeg)}`;
+      const body = `${formatDateTimeShort(start)} · ${Math.round(alert.pass.peakElevationDeg)}° · ${azimuthToCompass(alert.pass.startAzimuthDeg)} · ${observerLat.toFixed(2)}°, ${observerLon.toFixed(2)}°`;
       try {
         new Notification(`${alert.name} · ${t.passAlertTitle}`, { body, tag: alert.key });
       } catch {
         // Some browsers throw when notifications are blocked at the OS level.
       }
     },
-    [t]
+    [observerLat, observerLon, t]
   );
 
   const { activeAlert, dismissAlert } = usePassAlerts({
@@ -820,6 +821,8 @@ export default function ExplorerShell() {
               onLeadMinutesChange={handleLeadMinutesChange}
               onJumpToPass={handleJumpToWatchlistPass}
               onExportPassesIcs={exportWatchlistIcs}
+              locale={locale}
+              observer={observerState}
             />
           ) : null}
 
@@ -885,7 +888,8 @@ export default function ExplorerShell() {
                   activeAlert.pass.visibleStartAt ?? activeAlert.pass.startAt
                 )}{" "}
                 · {Math.round(activeAlert.pass.peakElevationDeg)}° ·{" "}
-                {azimuthToCompass(activeAlert.pass.startAzimuthDeg)}
+                {azimuthToCompass(activeAlert.pass.startAzimuthDeg)} ·{" "}
+                {observerLat.toFixed(2)}°, {observerLon.toFixed(2)}°
               </small>
             </div>
             <button

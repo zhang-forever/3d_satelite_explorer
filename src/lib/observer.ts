@@ -31,7 +31,7 @@ export const DARK_SKY_SUN_ELEVATION_DEG = -6;
 
 export type ObserverSite = ObserverLocation;
 
-export type ObserverMotionLook = {
+type ObserverMotionLook = {
   azimuthDeg: number;
   elevationDeg: number;
   rangeKm: number;

@@ -410,6 +410,9 @@ export const ExplorerLegend = memo(function ExplorerLegend({
   hasSecondaryTrack = false,
   groups
 }: ExplorerLegendProps) {
+  // Closed by default: the old always-open list covered the lower-left of the
+  // globe. The toggle keeps every item in the DOM and one click away.
+  const [collapsed, setCollapsed] = useState(true);
   // Without an explicit list (unit tests, fixtures) fall back to the opening
   // picker order so the component still renders standalone.
   const groupItems: LegendGroup[] =
@@ -421,9 +424,19 @@ export const ExplorerLegend = memo(function ExplorerLegend({
     }));
 
   return (
-    <div className="legend" aria-label={t.legend}>
+    <div className={clsx("legend", collapsed && "legend-collapsed")} aria-label={t.legend}>
       <div className="legend-head">
-        <span className="legend-title">{t.legend}</span>
+        <button
+          className="legend-toggle"
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? t.expandPanel : t.collapsePanel} ${t.legend}`}
+          title={`${collapsed ? t.expandPanel : t.collapsePanel} ${t.legend}`}
+          onClick={() => setCollapsed((value) => !value)}
+        >
+          <span className="legend-title">{t.legend}</span>
+          {collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+        </button>
         <div className="legend-modes" role="group" aria-label={t.colorMode}>
           {COLOR_MODE_OPTIONS.map(({ mode, label }) => (
             <button

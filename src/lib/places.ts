@@ -3,7 +3,7 @@
  * inputs stay free-form lat/lon; this list is just a shortcut for the common
  * case (and keeps place lookup working without any network call or API key).
  */
-export type ObserverPlace = {
+type ObserverPlace = {
   id: string;
   name: { zh: string; en: string };
   latitudeDeg: number;

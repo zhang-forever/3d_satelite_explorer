@@ -18,8 +18,10 @@ import { OBJECT_CLASS_COLORS, type PropagatedObject, type OrbitRegime } from "@/
 import { ALL_ORBIT_REGIMES, type PassAlertRule } from "@/lib/explorer-types";
 import type { PassPlanItem } from "@/lib/passPlan";
 import { azimuthToCompass } from "@/lib/passes";
+import { matchObserverPlace } from "@/lib/places";
 import { formatDateTimeShort, formatNumber, localizeCatalogError } from "@/lib/explorer-utils";
 import type { Copy, Locale } from "@/lib/i18n";
+import type { ObserverLocationState } from "@/hooks/useOrbitAnalysis";
 import { summarizeCatalog } from "@/lib/insights";
 import type {
   CatalogSummary,
@@ -30,6 +32,7 @@ import type {
 } from "@/lib/explorer-types";
 
 import { PanelSection } from "./ExplorerChrome";
+import { ObserverFields } from "./ObserverFields";
 
 type CatalogPanelProps = {
   t: Copy;
@@ -620,6 +623,18 @@ type WatchlistPanelProps = {
   onLeadMinutesChange?: (minutes: number) => void;
   onJumpToPass?: (item: PassPlanItem) => void;
   onExportPassesIcs?: () => void;
+  /** Observer location used by the alert rule and the upcoming-pass list. */
+  locale?: Locale;
+  observer?: Pick<
+    ObserverLocationState,
+    | "observerLat"
+    | "observerLon"
+    | "updateObserverLat"
+    | "updateObserverLon"
+    | "locating"
+    | "locationError"
+    | "requestLocation"
+  >;
 };
 
 export function WatchlistPanel({
@@ -639,8 +654,18 @@ export function WatchlistPanel({
   onToggleAlerts,
   onLeadMinutesChange,
   onJumpToPass,
-  onExportPassesIcs
+  onExportPassesIcs,
+  locale,
+  observer
 }: WatchlistPanelProps) {
+  const location =
+    locale && observer
+      ? {
+          locale,
+          observer,
+          place: matchObserverPlace(observer.observerLat, observer.observerLon)
+        }
+      : null;
   return (
     <PanelSection
       panelId="watchlist"
@@ -707,6 +732,30 @@ export function WatchlistPanel({
           )}
           {onToggleAlerts && alertRule ? (
             <section className="watchlist-alerts" aria-label={t.passAlerts}>
+              {location ? (
+                <div className="watchlist-location">
+                  <div className="watchlist-section-head">
+                    <h3 className="elements-title">{t.alertLocation}</h3>
+                    <small className="watchlist-location-current">
+                      {location.place ? `${location.place.name[location.locale]} · ` : ""}
+                      {location.observer.observerLat.toFixed(4)}°,{" "}
+                      {location.observer.observerLon.toFixed(4)}°
+                    </small>
+                  </div>
+                  <ObserverFields
+                    t={t}
+                    locale={location.locale}
+                    observerLat={location.observer.observerLat}
+                    observerLon={location.observer.observerLon}
+                    onObserverLatChange={location.observer.updateObserverLat}
+                    onObserverLonChange={location.observer.updateObserverLon}
+                    locating={location.observer.locating}
+                    locationError={location.observer.locationError}
+                    onRequestLocation={location.observer.requestLocation}
+                  />
+                  <p className="hint-text">{t.alertLocationHint}</p>
+                </div>
+              ) : null}
               <label className="window-row alert-toggle">
                 <span>{t.passAlerts}</span>
                 <input

@@ -48,7 +48,14 @@ import {
   type InstancedGroups,
   type InstancedIndexEntry
 } from "./globe/instancing";
-import { createSatelliteModels, disposeSatelliteModels } from "./globe/models";
+import {
+  MODEL_ASSETS,
+  SHARED_MATERIALS,
+  createSatelliteModels,
+  disposeSatelliteModels,
+  resolveModelKey
+} from "./globe/models";
+import { createModelAssetLoader } from "./globe/modelAssets";
 import { useStoreVersion } from "@/hooks/useSceneStore";
 
 export type { GlobePopupLabels, GlobeFollowLabels } from "./globe/GlobeCards";
@@ -273,6 +280,7 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
     // Detailed bodies for the chase camera. Only one is visible at a time, so
     // the extra geometry costs nothing while the globe is zoomed out.
     const models = createSatelliteModels();
+    const assetLoader = createModelAssetLoader(models, MODEL_ASSETS, SHARED_MATERIALS);
     const modelAttitudes = createModelAttitudes();
     for (const model of Object.values(models)) {
       model.visible = false;
@@ -364,6 +372,7 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
         // the orbit carries it around the Earth; the info card pins itself to
         // the corner instead of covering the model.
         view.begin(object.id);
+        assetLoader.ensure(resolveModelKey(object));
         setPopupId(object.id);
       },
       onEmptyClick: () => setPopupId(null),
@@ -431,7 +440,10 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
       // entire 20k instanced mesh set: the additive glow layer is the readable
       // representation out there and the CPU/GPU budget stays at 60 fps.
       const chasing = Boolean(follow);
-      const iconBlend = Math.min(1, Math.max(0, (3.6 - zoom) / 0.7));
+      // The 20k instanced meshes are only worth drawing at true close range:
+      // at the search-focus distance (~2.6 Earth radii) they would cover the
+      // globe with thousands of tiny arrowheads, so the glow layer carries it.
+      const iconBlend = Math.min(1, Math.max(0, (2.25 - zoom) / 0.55));
       const iconFade = iconBlend * iconBlend * (3 - 2 * iconBlend);
       iconSizeUniforms.uIconFade.value = iconFade;
       const showIcons = !chasing && iconFade > 0.01;
@@ -447,7 +459,12 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
       // Zooming in spreads the dots apart, so hand the layer its brightness
       // back: at close range every object should read as a crisp point.
       const zoomedIn = Math.min(1, Math.max(0, (3.3 - zoom) / 1.4));
-      glow.material.uniforms.uFade.value = denseFade + (1 - denseFade) * zoomedIn;
+      // In the chase close-up the other 19,998 objects would otherwise become
+      // 16 px bokeh discs all over the model: shrink and dim them while focused.
+      const focusDim = chasing ? 0.4 : 1;
+      glow.material.uniforms.uFade.value =
+        (denseFade + (1 - denseFade) * zoomedIn) * focusDim;
+      glow.material.uniforms.uMaxPx.value = chasing ? 3.2 : 16 - 13 * zoomedIn;
       env.tick(dt);
 
       // Keep the info popup glued to its object. While following, the card is
@@ -546,6 +563,7 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
       glow.geometry.dispose();
       glow.material.dispose();
       // Disposing the pick scene never touches the shared glow geometry.
+      assetLoader.dispose();
       disposeGpuPick(current?.picking ?? picking);
       disposeSatelliteModels(models);
       runtime.dispose();

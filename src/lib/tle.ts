@@ -16,12 +16,12 @@ const TWO_DIGIT_YEAR_PIVOT = 57;
 
 export type TleParseError = { line: number; reason: string };
 
-export type TleParseResult = {
+type TleParseResult = {
   records: OmmRecord[];
   errors: TleParseError[];
 };
 
-export type CustomParseResult = TleParseResult & { truncated: boolean };
+type CustomParseResult = TleParseResult & { truncated: boolean };
 
 export function tleChecksumValid(line: string): boolean {
   if (line.length < TLE_LINE_LENGTH || !/^[0-9]$/.test(line[68])) return false;

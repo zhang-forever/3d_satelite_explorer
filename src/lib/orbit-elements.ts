@@ -19,9 +19,9 @@ import type {
 } from "./orbit-types";
 
 export const EARTH_RADIUS_KM = 6378.137;
-export const SUN_RADIUS_KM = 696_000;
+const SUN_RADIUS_KM = 696_000;
 /** One astronomical unit, km. */
-export const AU_KM = 149_597_870.7;
+const AU_KM = 149_597_870.7;
 /** Earth's sidereal rotation rate, rad/s. */
 export const EARTH_ROTATION_RAD_PER_SEC = 7.292115e-5;
 

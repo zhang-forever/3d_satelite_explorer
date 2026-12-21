@@ -300,6 +300,33 @@
   margin: 0;
 }
 
+/* Observer location block inside the alert panel. */
+.watchlist-location {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid rgba(103, 232, 249, 0.22);
+  border-radius: 7px;
+  background: rgba(8, 145, 178, 0.08);
+}
+
+.watchlist-location .observer-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
+.watchlist-location .observer-row .text-button {
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.watchlist-location-current {
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .watchlist-alerts .pass-row-head {
   margin-bottom: 2px;
 }

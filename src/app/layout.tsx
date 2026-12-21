@@ -42,6 +42,15 @@ export const viewport: Viewport = {
   colorScheme: "dark"
 };
 
+// The first catalog + Earth/hot textures are known at build time. Preloading
+// them lets the browser fetch data while the JS bundle is still parsing,
+// instead of waiting for React hydration to start the first fetch.
+const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").trim().replace(/\/+$/, "");
+const snapshotMode = process.env.NEXT_PUBLIC_DATA_MODE === "snapshot";
+const primaryDataHref = snapshotMode
+  ? `${basePath}/data/gp/active.json`
+  : `${basePath}/api/gp?group=active`;
+
 export default function RootLayout({
   children
 }: Readonly<{
@@ -49,7 +58,21 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <body>
+        <link
+          rel="preload"
+          as="fetch"
+          href={primaryDataHref}
+          crossOrigin="anonymous"
+          fetchPriority="high"
+        />
+        <link rel="preload" as="image" href={`${basePath}/textures/earth_atmos_2048.webp`} crossOrigin="anonymous" fetchPriority="high" />
+        <link rel="preload" as="image" href={`${basePath}/textures/earth_normal_2048.webp`} crossOrigin="anonymous" />
+        <link rel="preload" as="image" href={`${basePath}/textures/earth_specular_2048.webp`} crossOrigin="anonymous" />
+        <link rel="preload" as="image" href={`${basePath}/textures/earth_clouds_1024.webp`} crossOrigin="anonymous" />
+        <link rel="preload" as="image" href={`${basePath}/textures/earth_night_2048.webp`} crossOrigin="anonymous" />
+        {children}
+      </body>
     </html>
   );
 }

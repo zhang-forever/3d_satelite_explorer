@@ -41,7 +41,7 @@ export type UrlExplorerState = {
   year?: [number | null, number | null];
 };
 
-export type UrlStateHandlers = {
+type UrlStateHandlers = {
   onSelectSat?: (noradId: string) => void;
   onSceneTime?: (date: Date) => void;
   onSpeed?: (speed: number) => void;
@@ -299,7 +299,7 @@ export function useUrlState({
 // ---------------------------------------------------------------------------
 
 /** Last-resort wait before a deep link that cannot resolve stops gating the URL. */
-export const URL_SYNC_FALLBACK_MS = 10_000;
+const URL_SYNC_FALLBACK_MS = 10_000;
 
 type ExplorerUrlSyncOptions = {
   store: SceneStore;

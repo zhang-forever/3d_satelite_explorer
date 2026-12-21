@@ -1,4 +1,4 @@
-export type CatalogKind = "core" | "operator" | "navigation" | "science" | "debris" | "special";
+type CatalogKind = "core" | "operator" | "navigation" | "science" | "debris" | "special";
 
 export type CatalogDefinition = {
   id: string;

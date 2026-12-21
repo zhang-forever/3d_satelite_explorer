@@ -24,7 +24,6 @@ import {
   vectorMagnitude
 } from "./orbit-elements";
 import type {
-  EciState,
   ObjectClass,
   OmmRecord,
   PropagatedObject
@@ -222,26 +221,6 @@ export function propagateWithSatrec(
     inShadow: (singleSink.flags[0] & PROPAGATION_SHADOW) !== 0,
     light: singleSink.light[0] / 255
   };
-}
-
-export function propagateOmmEci(record: OmmRecord, date: Date): EciState | null {
-  try {
-    const satrec = createSatrec(record);
-    const result = propagate(satrec, date);
-    if (!result || typeof result.position === "boolean" || typeof result.velocity === "boolean") {
-      return null;
-    }
-    if (!isFiniteVector(result.position) || !isFiniteVector(result.velocity)) {
-      return null;
-    }
-
-    return {
-      positionKm: result.position,
-      velocityKmS: result.velocity
-    };
-  } catch {
-    return null;
-  }
 }
 
 export function sampleOrbitTrack(record: OmmRecord, start: Date, groupId: string, maxHours = 24) {

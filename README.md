@@ -40,8 +40,9 @@
 
 **🌍 3D Globe (Three.js)**
 - Textured Earth with normal and specular maps, drifting clouds, atmospheric glow, and a procedural starfield.
-- Full-catalog rendering (all **20,000+** loaded objects) with a distinct mesh per class: payload (bus, solar panels, dish), rocket body (cylinder with nose cone), debris (irregular tetrahedron), and unknown (sphere).
-- **Zoom-aware detail.** At overview distance the additive glow layer carries the swarm while the per-object meshes are skipped; zooming in fades the detailed icons back in, so the Earth stays readable and the frame budget stays free.
+- Full-catalog rendering (all **20,000+** loaded objects): lightweight instanced meshes per class (payload, rocket body, debris, unknown) plus an additive glow layer.
+- **Detailed 3D chase models.** Clicking an object flies the camera to it and streams a real GLB model on demand — NASA's ISS and Landsat 8 models, and MIT-licensed satvis models for Tiangong/CSS, Starlink, OneWeb, GPS, GLONASS, Galileo and BeiDou — with procedural fallbacks. The Draco decoder and model bytes are lazy-loaded, so they never touch first load. Credits and licences: [`public/models/NOTICE.md`](public/models/NOTICE.md).
+- **Zoom-aware detail.** At overview and search-focus distances only the glow layer is drawn; the 20k instanced meshes appear at true close range, and background glow dots shrink and dim while chasing so the detailed model stays centre stage.
 - **Eclipse shading** dims objects inside Earth's shadow, and a day/night terminator great circle is drawn from the Sun's sub-solar point.
 - Click any object to select it (GPU raycasting). The camera auto-rotates with damped `OrbitControls`.
 - The selected object gets an inertial **orbit track**, a **ground track**, a **footprint** coverage circle, and a highlight ring.
@@ -81,6 +82,14 @@
 
 The scene updates once per second with the full ~20k-object catalog on screen. The hot paths minimize per-object allocation and keep expensive work off the UI thread:
 
+- **Fast first load.** `active.json` and the Earth textures are preloaded from
+  the HTML head, textures ship as WebP (~55% smaller than the JPEG/PNG sources),
+  and background catalog preloading waits until the first propagated snapshot
+  is on screen — so 17 sibling groups no longer compete with the first frame.
+  On the 18-catalog build the first objects appear in roughly 2–3 seconds
+  (≈2× faster than before) and the full catalog finishes a moment later.
+- **Lazy models.** GLB chase models and the Draco decoder are fetched only when
+  a chase starts, leaving the initial JS/data payload unchanged.
 - **Struct-of-arrays propagation.** The worker writes into reusable
   `Float32Array` buffers (`propagateBatch`) and posts one flat snapshot per
   update instead of allocating 20,000 objects; the main thread patches a pool
@@ -203,16 +212,18 @@ src/
     page.tsx              # renders <ExplorerShell />
     globals.css           # entry stylesheet; imports src/app/styles/*
     icon.svg              # favicon
-    styles/               # base.css, panels.css, stage.css, features.css
+    styles/               # base.css, panels.css, stage.css, features.css,
+                          # redesign.css (glass mission-control visual layer)
   components/             # 14 components: shell, drawers, panels, analysis
                           # pages, timeline, sky dome, observer fields,
                           # TLE/OMM import, polar sky plot, error boundary
     GlobeScene.tsx        # Three.js canvas and render loop
     ObserverFields.tsx    # city presets + lat/lon + geolocation controls
     SkyView.tsx           # all-sky dome ("Sky now" tab + stage overlay)
-    globe/                # 11 modules: environment, followCamera, glow,
-                          # GlobeCards, instancing, modelParts, models,
-                          # overlays, picking, runtime, storePack (store → GPU)
+    globe/                # 12 modules: environment, followCamera, glow,
+                          # GlobeCards, instancing, modelAssets (lazy GLB),
+                          # modelParts, models, overlays, picking, runtime,
+                          # storePack (store → GPU)
   hooks/                  # 11 hooks: catalog loader, filters, shortcuts,
                           # orbit analysis, pass alerts, persistence,
                           # playback clock, propagation worker, scene store,
@@ -230,8 +241,9 @@ project/                  # repository support files (not shipped)
   docs/                   # guides, release records, README screenshot,
                           # feature-survey.md (peer survey + gap analysis)
   scripts/                # build / data / runtime scripts
-  tests/                  # 31 Vitest suites + setup.ts
-public/                   # Earth textures
+  tests/                  # 27 Vitest suites + setup.ts
+public/                   # Earth textures (WebP), models/ (GLBs + NOTICE.md),
+                          # draco/ (lazy decoder), data/ (snapshots, ignored)
 ```
 
 ### How It Works
@@ -257,12 +269,13 @@ public/                   # Earth textures
 3. OMM records are pushed to a Web Worker, which builds SGP4 `satrec`s and propagates every object to the current scene time.
 4. Propagated positions stream back to the main thread and are written into Three.js `InstancedMesh` buffers — one draw call per object class.
 5. Selecting an object triggers track sampling, footprint/ground-track overlays, and an on-demand rendezvous scan inside the worker.
+6. Clicking an object starts the chase view and lazily loads its detailed GLB model through the Draco-compressed loader; the procedural model stays as the fallback.
 
 ### Data & Attribution
 
-Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Kelso). Please review and respect CelesTrak's usage guidelines. Earth textures (`public/textures/earth_atmos_2048.jpg`, `earth_normal_2048.jpg`, `earth_specular_2048.jpg`, `earth_clouds_1024.png`) are local copies of the public Three.js example assets from `threejs.org/examples/textures/planets/`.
+Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Kelso). Please review and respect CelesTrak's usage guidelines. Earth textures (`public/textures/*.webp`) are WebP derivatives of the public Three.js example assets from `threejs.org/examples/textures/planets/`, plus NASA's public-domain Black Marble night lights. 3D model credits and licences are listed in [`public/models/NOTICE.md`](public/models/NOTICE.md): NASA 3D Resources (not subject to US copyright; credit NASA, no endorsement implied) and `Flowm/satvis-3d-models` (MIT © 2018 Florian Mauracher).
 
-`public/textures/earth_night_2048.jpg` is NASA's **Black Marble 2016** night-lights composite (NASA Earth Observatory, public domain), sourced from the 1 km [Black Marble 2016 image](https://commons.wikimedia.org/wiki/File:BlackMarble20161km.jpg) and downscaled to 2048×1024.
+`public/textures/earth_night_2048.webp` is NASA's **Black Marble 2016** night-lights composite (NASA Earth Observatory, public domain), sourced from the 1 km [Black Marble 2016 image](https://commons.wikimedia.org/wiki/File:BlackMarble20161km.jpg) and downscaled to 2048×1024.
 
 ---
 
@@ -274,8 +287,9 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 
 **🌍 3D 地球 (Three.js)**
 - 带法线/高光贴图的地球、动态云层、大气辉光，以及程序生成的星空。
-- 全量渲染已加载的 **20,000+** 个物体，按类型使用不同几何体：载荷（本体、太阳能板、天线）、火箭体（柱体 + 锥头）、碎片（不规则四面体）、未知（球体）。
-- **按缩放层级切换细节**：远景只绘制叠加辉光点层并跳过全部实例网格，拉近后细节图标平滑淡入，地球始终清晰、帧预算更宽裕。
+- 全量渲染已加载的 **20,000+** 个物体：按类型使用轻量实例化几何体（载荷、火箭体、碎片、未知）并叠加辉光点层。
+- **高细节 3D 跟随模型**：点击物体后镜头飞近并按需加载真实 GLB 模型——NASA 的 ISS 与 Landsat 8，以及 MIT 许可的 satvis 天宫（CSS）、Starlink、OneWeb、GPS、GLONASS、Galileo、北斗模型；加载失败时保留程序化模型兜底。Draco 解码器与模型文件均为懒加载，不占用首屏。署名与许可见 [`public/models/NOTICE.md`](public/models/NOTICE.md)。
+- **按缩放层级切换细节**：远景与搜索聚焦距离只绘制辉光点层，真正拉近后才显示 2 万个实例网格；跟随模式下背景光点自动缩小减淡，突出细节模型。
 - **地影遮蔽**：处于地球阴影中的物体自动变暗，并根据太阳直下点绘制昼夜分界的大圆。
 - 点击任意物体即可选中（GPU 射线拾取）；相机自动旋转，`OrbitControls` 带阻尼。
 - 选中物体后显示惯性系轨道线、星下点轨迹、地面覆盖圈和高亮环。
@@ -315,6 +329,8 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 
 场景每秒更新一次，屏幕上同时显示完整的约 2 万物体的已加载目录。热路径尽量减少逐对象分配，并把昂贵计算移出主线程：
 
+- **更快首屏。** 在 HTML 头部预加载 `active.json` 与地球贴图；贴图转为 WebP（比原 JPEG/PNG 小约 55%）；等待首个传播快照真正显示后才在后台预加载其余 17 个分组，避免它们与首帧争抢网络与 Worker。18 个目录的构建下首屏物体约 2–3 秒出现（约提速 2 倍），随后很快补齐全部目录。
+- **懒加载模型。** GLB 跟随模型与 Draco 解码器仅在开始跟随时请求，不增加首屏 JS/数据量。
 - **结构体拆分数组（SoA）传播。** Worker 把结果写入可复用的 `Float32Array` 缓冲（`propagateBatch`），
   每次更新只投递一份扁平快照，而不是分配 20,000 个新对象；主线程用对象池原地回填。
   TypedArray 在线程间传递仍有复制和分配，实际帧率取决于设备和加载规模。
@@ -422,15 +438,17 @@ src/
     page.tsx              # 渲染 <ExplorerShell />
     globals.css           # 样式入口，引入 src/app/styles/*
     icon.svg              # 站点图标
-    styles/               # base.css、panels.css、stage.css、features.css
+    styles/               # base.css、panels.css、stage.css、features.css、
+                          # redesign.css（玻璃拟态任务控制台视觉层）
   components/             # 14 个组件：外壳、抽屉、面板、分析页、时间轴、
                           # 天空穹顶、观测点输入、TLE/OMM 导入、天空图等
     GlobeScene.tsx        # Three.js 画布与渲染循环
     ObserverFields.tsx    # 城市预设 + 经纬度 + 定位控件
     SkyView.tsx           # 全天穹顶（「头顶天空」页签 + 舞台叠加层）
-    globe/                # 11 个模块：environment、followCamera、glow、
-                          # GlobeCards、instancing、modelParts、models、
-                          # overlays、picking、runtime、storePack（store → GPU）
+    globe/                # 12 个模块：environment、followCamera、glow、
+                          # GlobeCards、instancing、modelAssets（懒加载 GLB）、
+                          # modelParts、models、overlays、picking、runtime、
+                          # storePack（store → GPU）
   hooks/                  # 11 个 hook：目录加载、筛选、快捷键、轨道分析、
                           # 过境提醒、持久化、播放时钟、传播 Worker、
                           # 场景 store、URL 状态、关注列表过境规划
@@ -447,8 +465,9 @@ project/                  # 仓库辅助文件（不随应用发布）
   docs/                   # 指南、发布记录、README 截图、
                           # feature-survey.md（竞品调研与差距分析）
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 31 个 Vitest 套件 + setup.ts
-public/                   # 地球贴图
+  tests/                  # 27 个 Vitest 套件 + setup.ts
+public/                   # 地球贴图（WebP）、models/（GLB + NOTICE.md）、
+                          # draco/（懒加载解码器）、data/（快照，已忽略）
 ```
 
 ### 工作原理
@@ -458,10 +477,11 @@ public/                   # 地球贴图
 3. OMM 记录被发送到 Web Worker，构建 SGP4 `satrec` 并将每个物体传播到当前场景时间。
 4. 传播得到的位置回传主线程，写入 Three.js `InstancedMesh` 缓冲 —— 每个物体类型一次绘制调用。
 5. 选中物体会触发轨迹采样、覆盖圈/星下点叠加层，以及在 Worker 内按需运行的交会扫描。
+6. 点击物体进入跟随视角，按需通过 Draco 压缩加载器获取高细节 GLB 模型；加载失败时保留程序化模型兜底。
 
 ### 数据与署名
 
-轨道数据来自 **[CelesTrak](https://celestrak.org/)**（Dr. T.S. Kelso）。请阅读并遵守 CelesTrak 的使用条款。地球贴图（`public/textures/earth_atmos_2048.jpg`、`earth_normal_2048.jpg`、`earth_specular_2048.jpg`、`earth_clouds_1024.png`）是 Three.js 官方示例公开素材的本地副本，源自 `threejs.org/examples/textures/planets/`。
+轨道数据来自 **[CelesTrak](https://celestrak.org/)**（Dr. T.S. Kelso）。请阅读并遵守 CelesTrak 的使用条款。地球贴图（`public/textures/*.webp`）是 Three.js 官方示例公开素材（`threejs.org/examples/textures/planets/`）的 WebP 版本，并叠加 NASA 公有领域的 Black Marble 夜间灯光。3D 模型的署名与许可见 [`public/models/NOTICE.md`](public/models/NOTICE.md)：NASA 3D Resources（不受美国版权限制，署名 NASA，不暗示 NASA 背书）与 `Flowm/satvis-3d-models`（MIT © 2018 Florian Mauracher）。
 
 ---
 

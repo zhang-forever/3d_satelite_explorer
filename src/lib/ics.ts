@@ -17,12 +17,12 @@ export type IcsPassEvent = {
   pass: PassWindow;
 };
 
-export type IcsEventText = {
+type IcsEventText = {
   summary: string;
   description: string;
 };
 
-export type IcsOptions = {
+type IcsOptions = {
   calendarName?: string;
   /** Minutes between the alarm and the event start; `0` disables the alarm. */
   alarmMinutes?: number;

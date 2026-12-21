@@ -17,7 +17,7 @@ import {
 } from "@/lib/passPlan";
 import type { ObserverLocation } from "@/lib/passes";
 
-export type WatchlistPassesOptions = {
+type WatchlistPassesOptions = {
   entries: PassPlanEntry[];
   observer: ObserverLocation;
   /** Only run while the results are shown or alerts need them. */

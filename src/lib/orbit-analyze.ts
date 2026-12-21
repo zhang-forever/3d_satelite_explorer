@@ -481,7 +481,7 @@ export function scanRendezvous(
   return hits.slice(0, maxResults);
 }
 
-export type IlluminationSearchOptions = {
+type IlluminationSearchOptions = {
   /** How far ahead to look; defaults to 24 hours. */
   windowHours?: number;
   /** Coarse search step; defaults to 30 seconds (bisection refines to 1 s). */

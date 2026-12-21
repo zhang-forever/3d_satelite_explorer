@@ -6,7 +6,7 @@
 import type { RecordMeta } from "@/lib/explorer-types";
 import type { ObjectClass, OrbitRegime } from "@/lib/orbit";
 
-export const ALTITUDE_BANDS = [
+const ALTITUDE_BANDS = [
   { id: "sub-400", label: "< 400 km", maxKm: 400 },
   { id: "400-600", label: "400–600 km", maxKm: 600 },
   { id: "600-1000", label: "600–1,000 km", maxKm: 1_000 },
@@ -16,7 +16,7 @@ export const ALTITUDE_BANDS = [
   { id: "above-37000", label: "> 37,000 km", maxKm: Number.POSITIVE_INFINITY }
 ] as const;
 
-export type CatalogInsights = {
+type CatalogInsights = {
   total: number;
   byClass: Record<ObjectClass, number>;
   byRegime: Record<OrbitRegime, number>;

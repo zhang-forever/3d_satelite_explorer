@@ -11,6 +11,7 @@ import type { OmmRecord } from "@/lib/orbit";
 import { fallbackCatalogs, isApiObject, isOmmRecord, readApiResponse } from "@/lib/explorer-utils";
 import { DATA_REQUEST_TIMEOUT_MS } from "@/lib/explorer-types";
 import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
+import type { SceneStore } from "@/lib/sceneStore";
 
 // Stale-while-revalidate replies are served from the old cache while the
 // server refreshes upstream. Re-request a group a few times so the refreshed
@@ -18,6 +19,18 @@ import type { CatalogSummary, LoadedGroup } from "@/lib/explorer-types";
 const STALE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 /** Background preloading is polite to CelesTrak: three groups at a time. */
 const MAX_BACKGROUND_CONCURRENCY = 3;
+/**
+ * When the shell hands over its scene store, background preloading waits until
+ * the first propagated snapshot is actually on screen: loading 17 sibling groups
+ * immediately flooded the network and forced the worker to re-pack every
+ * cumulative record set while the first frame was still being drawn.
+ */
+const PRELOAD_SAFETY_MS = 8000;
+
+type CatalogLoaderOptions = {
+  /** Scene store whose first visible snapshot gates background preloading. */
+  preloadStore?: Pick<SceneStore, "getCounts" | "subscribe">;
+};
 /** localStorage key is local to this hook; `explorer-types` owns the shared keys. */
 const CUSTOM_STORAGE_KEY = "orbital-field:custom-records";
 
@@ -72,7 +85,8 @@ function mergeCatalogSummaries(summaries: unknown, customCount = 0): CatalogSumm
  * an object listed (or hide it) independently of whether the worker has caught
  * up with the latest record set.
  */
-export function useCatalogLoader() {
+export function useCatalogLoader(options: CatalogLoaderOptions = {}) {
+  const preloadStore = options.preloadStore;
   const [catalogs, setCatalogs] = useState<CatalogSummary[]>(fallbackCatalogs);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [loadedGroups, setLoadedGroups] = useState<Record<string, LoadedGroup>>({});
@@ -318,12 +332,14 @@ export function useCatalogLoader() {
       void loadGroup(catalog.id);
     }
 
-    // 默认全选：在主线程空闲时再把剩余分组拉上。已经在请求中、已加载、
-    // 或用户明确卸载的分组会被跳过。并发上限为 3，既避免首屏空窗期，也不
-    // 让上游 CelesTrak 被瞬时 17 路并发直接打挂。
+    // 默认全选：等默认目录的传播跑起来后，再在主线程空闲时把剩余分组拉上。
+    // 已经在请求中、已加载、或用户明确卸载的分组会被跳过。并发上限为 3。
     let cancelled = false;
     let idleHandle: number | undefined;
     let fallbackTimer: number | undefined;
+    let safetyTimer: number | undefined;
+    let unsubscribeStore: (() => void) | undefined;
+    let preloadStarted = false;
     const kick = () => {
       if (cancelled) return;
       const queue = AVAILABLE_CATALOGS.filter(
@@ -358,10 +374,32 @@ export function useCatalogLoader() {
       };
       pump();
     };
-    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
-      idleHandle = window.requestIdleCallback(kick, { timeout: 3000 });
+    const scheduleKick = () => {
+      if (cancelled || preloadStarted) return;
+      preloadStarted = true;
+      if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(kick, { timeout: 2500 });
+      } else {
+        fallbackTimer = window.setTimeout(kick, 300);
+      }
+    };
+    if (preloadStore) {
+      const snapshotVisible = () => preloadStore.getCounts().visibleCount > 0;
+      if (snapshotVisible()) {
+        scheduleKick();
+      } else {
+        unsubscribeStore = preloadStore.subscribe(() => {
+          if (!snapshotVisible()) return;
+          unsubscribeStore?.();
+          unsubscribeStore = undefined;
+          if (safetyTimer !== undefined) window.clearTimeout(safetyTimer);
+          scheduleKick();
+        });
+      }
+      safetyTimer = window.setTimeout(scheduleKick, PRELOAD_SAFETY_MS);
     } else {
-      fallbackTimer = window.setTimeout(kick, 500);
+      // Standalone hook callers (tests, embedders) have no scene store to wait on.
+      scheduleKick();
     }
 
     // No abort on cleanup: StrictMode remounts this effect immediately and
@@ -371,6 +409,8 @@ export function useCatalogLoader() {
     // after unmount.
     return () => {
       cancelled = true;
+      unsubscribeStore?.();
+      if (safetyTimer !== undefined) window.clearTimeout(safetyTimer);
       if (idleHandle !== undefined) window.cancelIdleCallback?.(idleHandle);
       if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
       for (const timer of staleTimers.values()) window.clearTimeout(timer);

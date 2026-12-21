@@ -18,11 +18,11 @@ export type PassAlert = {
   pass: PassWindow;
 };
 
-export function passAlertStartMs(pass: PassWindow): number {
+function passAlertStartMs(pass: PassWindow): number {
   return Date.parse(pass.visibleStartAt ?? pass.startAt);
 }
 
-export function passAlertEndMs(pass: PassWindow): number {
+function passAlertEndMs(pass: PassWindow): number {
   return Date.parse(pass.visibleEndAt ?? pass.endAt);
 }
 

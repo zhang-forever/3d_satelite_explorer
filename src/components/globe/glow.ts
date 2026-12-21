@@ -227,6 +227,7 @@ const GLOW_VERTEX = /* glsl */ `
   uniform float uOverrun;
   uniform float uScale;
   uniform float uSize;
+  uniform float uMaxPx;
   varying vec3 vColor;
   void main() {
     vColor = color;
@@ -244,9 +245,10 @@ const GLOW_VERTEX = /* glsl */ `
         + (s3 - s2) * uSpan * aVelB;
     }
     vec4 view = modelViewMatrix * vec4(center, 1.0);
-    // Capped at 16 px: a point a few kilometres from the camera would otherwise
-    // become a disc large enough to hide the planet.
-    gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 1.5, 16.0);
+    // Capped in pixels: a point a few kilometres from the camera would otherwise
+    // become a disc large enough to hide the planet. The render loop lowers
+    // the cap when zoomed in / chasing so background objects stay subtle.
+    gl_PointSize = clamp(uSize * uScale / max(-view.z, 0.001), 1.5, uMaxPx);
     gl_Position = projectionMatrix * view;
   }
 `;
@@ -328,6 +330,7 @@ export function createGlowLayer(
     uniforms: {
       uScale: { value: 400 },
       uSize: { value: 0.018 },
+      uMaxPx: { value: 16 },
       uFade: { value: 1 },
       uS: motion.uS,
       uSpan: motion.uSpan,

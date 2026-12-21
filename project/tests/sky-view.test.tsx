@@ -167,6 +167,50 @@ describe("WatchlistPanel pass planner", () => {
     expect(handlers.onLeadMinutesChange).toHaveBeenCalledWith(30);
   });
 
+  it("lets the user set the alert observer location by preset, coordinates or geolocation", () => {
+    const onLat = vi.fn();
+    const onLon = vi.fn();
+    const onLocate = vi.fn();
+    render(
+      <WatchlistPanel
+        t={t}
+        locale="en"
+        watchlist={["25544"]}
+        watchlistObjects={[satellite]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        onToggleWatchlist={vi.fn()}
+        upcomingPasses={[]}
+        alertRule={{ enabled: false, leadMinutes: 10 }}
+        onToggleAlerts={vi.fn()}
+        observer={{
+          observerLat: 40,
+          observerLon: 116.4,
+          updateObserverLat: onLat,
+          updateObserverLon: onLon,
+          locating: false,
+          locationError: null,
+          requestLocation: onLocate
+        }}
+      />
+    );
+
+    expect(screen.getByText("Alert location")).toBeInTheDocument();
+    expect(screen.getByText(/40\.0000°, 116\.4000°/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Observer place"), {
+      target: { value: "shanghai" }
+    });
+    expect(onLat).toHaveBeenCalledWith(31.2304);
+    expect(onLon).toHaveBeenCalledWith(121.4737);
+
+    fireEvent.change(screen.getByLabelText("Lat"), { target: { value: "51.5" } });
+    expect(onLat).toHaveBeenCalledWith(51.5);
+
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    expect(onLocate).toHaveBeenCalledTimes(1);
+  });
+
   it("reports loading and empty states", () => {
     const { rerender } = renderWatchlist({ upcomingLoading: true, upcomingPasses: [] });
     expect(screen.getByText("Computing passes…")).toBeInTheDocument();

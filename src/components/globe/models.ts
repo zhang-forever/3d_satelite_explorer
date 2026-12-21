@@ -18,12 +18,19 @@ import {
   ogiveGeometry,
   part
 } from "./modelParts";
+import type { ModelAssetSpec } from "./modelAssets";
 
 /** Camera distance that frames each model nicely, in Earth radii. */
 export const MODEL_VIEW_DISTANCE: Record<string, number> = {
-  payload: 0.72,
-  starlink: 0.6,
-  iss: 0.9,
+  payload: 0.78,
+  starlink: 0.62,
+  iss: 0.95,
+  css: 0.86,
+  oneweb: 0.6,
+  gps: 0.64,
+  glonass: 0.64,
+  galileo: 0.62,
+  beidou: 0.64,
   debris1: 0.4,
   debris2: 0.38,
   debris3: 0.42,
@@ -37,7 +44,14 @@ export const MODEL_ATTITUDE: Partial<Record<string, [number, number, number]>> =
   debris1: [0.85, 0.45, 0.2],
   debris2: [0.62, 0.3, 0.15],
   debris3: [0.9, 0.2, 0.7],
-  iss: [0, 0.12, 0]
+  iss: [0, 0.12, 0],
+  css: [0, 0.18, 0],
+  starlink: [0.2, 0.5, 0.05],
+  oneweb: [0.12, 0.4, 0.05],
+  gps: [0.1, 0.4, 0],
+  glonass: [0.1, 0.4, 0],
+  galileo: [0.1, 0.4, 0],
+  beidou: [0.1, 0.4, 0]
 };
 
 // Model resolution keys: finer than ObjectClass for known stations/constellations.
@@ -46,6 +60,12 @@ export const MODEL_KEYS = {
   genericPayload: "payload",
   starlink: "starlink",
   iss: "iss",
+  css: "css",
+  oneweb: "oneweb",
+  gps: "gps",
+  glonass: "glonass",
+  galileo: "galileo",
+  beidou: "beidou",
   debris1: "debris1",
   debris2: "debris2",
   debris3: "debris3",
@@ -64,21 +84,45 @@ export function resolveModelKey(obj: PropagatedObject): ModelKey {
   const name = obj.name.toUpperCase();
   const norad = Number(obj.noradId);
   if (obj.objectType === "payload") {
+    // Chinese station first: its names (CSS / Tianhe) must not fall into the
+    // ISS branch below.
     if (
-      norad === 25544 || // ISS
       norad === 48274 || // Tianhe
       norad === 54216 || // Shenzhou 12
       norad === 54565 || // Shenzhou 13
       norad === 55318 || // Shenzhou 14
       norad === 56176 || // Shenzhou 15
-      name.includes("ISS") || name.includes("ZARYA") || name.includes("TIANGONG") ||
-      name.includes("TIANHE") || name.includes("CSS") || name.includes("神舟") ||
-      name.includes("天宫")
+      name.includes("TIANGONG") || name.includes("TIANHE") ||
+      name.includes("WENTIAN") || name.includes("MENGTIAN") ||
+      name.includes("CSS") || name.includes("SHENZHOU") ||
+      name.includes("神舟") || name.includes("天宫") || name.includes("天和") ||
+      name.includes("问天") || name.includes("梦天")
+    ) {
+      return MODEL_KEYS.css;
+    }
+    if (
+      norad === 25544 || // ISS
+      name.includes("ISS") || name.includes("ZARYA")
     ) {
       return MODEL_KEYS.iss;
     }
     if (name.includes("STARLINK")) {
       return MODEL_KEYS.starlink;
+    }
+    if (name.includes("ONEWEB")) {
+      return MODEL_KEYS.oneweb;
+    }
+    if (/\bGPS\b/.test(name) || name.includes("NAVSTAR")) {
+      return MODEL_KEYS.gps;
+    }
+    if (name.includes("GLONASS")) {
+      return MODEL_KEYS.glonass;
+    }
+    if (name.includes("GALILEO")) {
+      return MODEL_KEYS.galileo;
+    }
+    if (name.includes("BEIDOU") || name.includes("BDS-")) {
+      return MODEL_KEYS.beidou;
     }
     return MODEL_KEYS.genericPayload;
   }
@@ -97,11 +141,80 @@ export function resolveModelKey(obj: PropagatedObject): ModelKey {
   return MODEL_KEYS.unknown;
 }
 
+/**
+ * Detailed GLB models loaded lazily on first chase (see `modelAssets.ts`).
+ * Sources and licences are listed in `public/models/NOTICE.md`; NASA assets are
+ * public domain / not subject to US copyright (credit NASA), and the satvis
+ * generated models are MIT (c) Florian Mauracher.
+ */
+export const MODEL_ASSETS: Record<string, ModelAssetSpec> = {
+  iss: {
+    url: "models/iss.glb",
+    maxSize: 0.27,
+    rotation: [0, 0, 0],
+    panelMaterials: []
+  },
+  css: {
+    url: "models/css.glb",
+    maxSize: 0.24,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  },
+  payload: {
+    url: "models/payload.glb",
+    maxSize: 0.26,
+    rotation: [0, Math.PI / 2, 0],
+    panelMaterials: []
+  },
+  starlink: {
+    url: "models/starlink.glb",
+    maxSize: 0.2,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  },
+  oneweb: {
+    url: "models/oneweb.glb",
+    maxSize: 0.14,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  },
+  gps: {
+    url: "models/gps.glb",
+    maxSize: 0.15,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  },
+  glonass: {
+    url: "models/glonass.glb",
+    maxSize: 0.15,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  },
+  galileo: {
+    url: "models/galileo.glb",
+    maxSize: 0.14,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  },
+  beidou: {
+    url: "models/beidou.glb",
+    maxSize: 0.15,
+    rotation: [0, 0, 0],
+    panelMaterials: ["cells"]
+  }
+};
+
 export function createSatelliteModels(): Record<string, THREE.Group> {
   return {
     [MODEL_KEYS.genericPayload]: buildPayload(),
     [MODEL_KEYS.starlink]: buildStarlink(),
     [MODEL_KEYS.iss]: buildISS(),
+    [MODEL_KEYS.css]: buildISS(),
+    [MODEL_KEYS.oneweb]: buildStarlink(),
+    [MODEL_KEYS.gps]: buildPayload(),
+    [MODEL_KEYS.glonass]: buildPayload(),
+    [MODEL_KEYS.galileo]: buildPayload(),
+    [MODEL_KEYS.beidou]: buildPayload(),
     [MODEL_KEYS.debris1]: buildDebris1(),
     [MODEL_KEYS.debris2]: buildDebris2(),
     [MODEL_KEYS.debris3]: buildDebris3(),
@@ -110,17 +223,29 @@ export function createSatelliteModels(): Record<string, THREE.Group> {
   };
 }
 
+const SHARED_MATERIALS = new Set<THREE.Material>(Object.values(MODEL_MATERIALS));
+
 export function disposeSatelliteModels(models: Record<string, THREE.Group>) {
-  // Materials and their textures are module-level singletons shared by every
-  // mount (React Strict Mode mounts twice in development), so only the
-  // per-build geometry is released here.
+  // Procedural materials are module-level singletons shared by every mount
+  // (React Strict Mode mounts twice), so only geometry is released for them.
+  // Lazy-loaded GLB materials/textures are per-mount and disposed too.
   for (const group of Object.values(models)) {
     group.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.geometry.dispose();
+      const materials = Array.isArray(child.material) ? child.material : [child.material];
+      for (const material of materials) {
+        if (!material || SHARED_MATERIALS.has(material)) continue;
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        material.dispose();
+      }
     });
   }
 }
+
+export { SHARED_MATERIALS };
 
 /**
  * Manned station: truss core, cylindrical modules, and large solar wings.
