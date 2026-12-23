@@ -59,6 +59,7 @@ export function useExplorerFilters(
   recordMeta: readonly RecordMeta[] = []
 ) {
   const [query, setQuery] = useState("");
+  const [renderLimit, setRenderLimit] = useState(RENDER_LIMIT);
   const [storedClassFilter, setStoredClassFilter] = usePersistentState<ClassFilter>(
     CLASS_FILTER_KEY, "all"
   );
@@ -142,10 +143,10 @@ export function useExplorerFilters(
       launchYearMin,
       launchYearMax,
       debrisGroupIds,
-      renderLimit: RENDER_LIMIT
+      renderLimit
     });
   }, [
-    store, query, classFilter, showDebris, effectiveAltitudeMin, effectiveAltitudeMax,
+    store, query, renderLimit, classFilter, showDebris, effectiveAltitudeMin, effectiveAltitudeMax,
     regimes, ssoOnly, inclinationMin, inclinationMax, launchYearMin, launchYearMax, debrisGroupIds
   ]);
 
@@ -205,6 +206,7 @@ export function useExplorerFilters(
   };
 
   const resetFilters = useCallback(() => {
+    setRenderLimit(RENDER_LIMIT);
     setQuery("");
     setOverrides({});
     setStoredClassFilter("all");
@@ -223,6 +225,8 @@ export function useExplorerFilters(
   ]);
 
   return {
+    renderLimit,
+    setRenderLimit,
     query,
     setQuery,
     classFilter,

@@ -195,6 +195,20 @@ describe("explorer loading and worker recovery", () => {
     expect(screen.getByTestId("globe-stub")).toHaveAttribute("data-selected", "25544");
   });
 
+  it("applies the drawing budget to the store and restores the default on reset", async () => {
+    const filters = vi.spyOn(SceneStore.prototype, "setFilters");
+    await loadTwoCatalogs();
+    ensureDrawer("Filters");
+    const limit = screen.getByRole("combobox", { name: "Draw limit" });
+    expect(limit).toHaveValue("30000");
+    for (const value of [10000, 50000]) {
+      fireEvent.change(limit, { target: { value: String(value) } });
+      expect(filters).toHaveBeenLastCalledWith(expect.objectContaining({ renderLimit: value }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(limit).toHaveValue("30000");
+  });
+
   it("preserves selection when only a search filter hides it", async () => {
     const scan = vi.spyOn(SceneStore.prototype, "getSearchResults");
     await loadTwoCatalogs();

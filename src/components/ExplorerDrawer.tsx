@@ -12,7 +12,7 @@ import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { CatalogLoaderState } from "@/hooks/useCatalogLoader";
 import type { ExplorerFilters } from "@/hooks/useExplorerFilters";
 import type { ObserverLocationState, RendezvousScanState } from "@/hooks/useOrbitAnalysis";
-import type { AnalysisTab, CatalogSummary } from "@/lib/explorer-types";
+import { RENDER_LIMIT, type AnalysisTab, type CatalogSummary } from "@/lib/explorer-types";
 import type { Copy, Locale } from "@/lib/i18n";
 import { customImportLabels } from "@/lib/i18n";
 import type { IlluminationTransition, KeplerianSummary, PropagatedObject, RendezvousScanHit } from "@/lib/orbit";
@@ -129,6 +129,16 @@ export function FilterDrawer({ t, filters, visibleCount, indexedCount }: FilterD
           <span>/ {formatNumber(indexedCount)} {t.objects}</span>
         </p>
       ) : null}
+      <label className="window-row">
+        <span>{t.drawLimit}</span>
+        <select value={filters.renderLimit} aria-describedby="draw-limit-hint"
+          onChange={(event) => filters.setRenderLimit(Number(event.target.value))}>
+          {[10_000, RENDER_LIMIT, 50_000].map((limit) => (
+            <option key={limit} value={limit}>{formatNumber(limit)}</option>
+          ))}
+        </select>
+      </label>
+      <small id="draw-limit-hint">{t.drawHint}</small>
       <FilterPanel
         t={t}
         classFilter={filters.classFilter}

@@ -102,7 +102,15 @@ export type RendezvousResult = {
   samples: number;
 };
 
+export type EncounterFrame = {
+  offsetKm: [number, number, number];
+  /** Inertial velocity difference projected onto instantaneous primary RTN axes. */
+  velocityKmS: [number, number, number];
+  planeAngleDeg: number;
+};
+
 export type RendezvousScanHit = {
+  frame?: EncounterFrame | null;
   noradId: string;
   name: string;
   groupId: string;

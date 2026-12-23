@@ -62,7 +62,9 @@
 - Filters for class (all / payload / debris / rocket / unknown), debris toggle, altitude band, orbit regime, sun-synchronous only, inclination, and launch year.
 
 **🛸 Orbit Analysis**
-- **Rendezvous scan** — compares the selected primary against every loaded object within a chosen window (6–72 h) and miss distance (5–200 km), reporting closest approach, miss distance, relative speed, current separation and sub-point. Results can be narrowed to a secondary class **before the worker sweep** (payload / debris / rocket / unknown), sorted by miss distance, time, relative speed or current range, text-filtered, and exported to CSV.
+- **Relative geometry** — expand a scan result to see secondary minus primary at closest approach. The bars share a zero centre and scale to the largest absolute position component in that encounter. The table projects both position and inertial velocity differences onto the primary radial, transverse and normal axes. The angle between orbit normals distinguishes prograde and retrograde motion. These are geometric estimates from orbital elements. Collision probability requires additional uncertainty and size information.
+- **Object details** — the inspector shows estimated semi-major axis and mean motion, and distinguishes times before and after the element epoch.
+- **Rendezvous scan** — compares the selected primary against every loaded object within a chosen window (6–72 h) and miss distance (5–200 km), reporting closest approach, miss distance, relative speed, separation at scan start and sub-point. Results can be narrowed to a secondary class **before the worker sweep** (payload / debris / rocket / unknown), sorted by miss distance, time, relative speed or range at scan start, text-filtered, and exported to CSV.
 - **Pass prediction** — 24 h / 48 h / 7-day passes for the observer: manual lat/lon, browser geolocation, persisted coordinates, or an offline 30-city **place preset**; minimum-elevation and visible-only filters; rise/peak/set azimuths, peak elevation, duration, sun elevation at peak, polar sky plot, jump-to-pass, CSV export and **`.ics` calendar export with a 10-minute alarm**.
 - **Tonight's bright passes** — a dedicated tab replays the next 24 h of visible passes for curated bright objects (ISS, CSS, Hubble, BlueWalker 3, …) and watchlist targets, ranked with estimated peak apparent magnitude from a Lambertian phase model (Heavens-Above standard-magnitude convention), brightness threshold filter, jump-to-pass and `.ics` export.
 - **Sky now** analysis tab — all-sky dome plus elevation-sorted list of everything above the observer's horizon from live store positions, with min-elevation and visible-only filters.
@@ -206,6 +208,7 @@ ipconfig
 | `npm run build` | Production build (`next build --webpack`) |
 | `npm start` | Serve the production build |
 | `npm run start:standalone` | Serve the portable package using the same `NEXT_PUBLIC_DATA_MODE` as the build |
+| `node project/scripts/runtime/verify-density.cjs` | Check the 30k default, 10k and 50k draw limits on a local snapshot server with the active catalog. Set `TARGET_URL` if the server is outside port 3123. Only the test browser receives synthetic records. |
 | `npm run typecheck` | Run TypeScript checks |
 | `npm run lint` | Run ESLint |
 | `npm test` | Run the Vitest suite once |
@@ -235,7 +238,7 @@ src/
                           # redesign.css (black/amber mission-control visual layer),
                           # premium.css (glass surfaces, conic borders, controls),
                           # motion.css (ripple, spotlight, tilt, sheen),
-                          # loader.css (orbital loader, aurora, brand orbit)
+                          # loader.css, mobile.css, analysis-detail.css
   components/             # 19 components: shell, drawers, panels, analysis
                           # pages, Tonight planner, timeline, sky dome, observer
                           # fields, TLE/OMM import, polar sky plot, PWA register,
@@ -267,7 +270,7 @@ project/                  # repository support files (not shipped)
                           # feature-survey.md (peer survey + gap analysis),
                           # ui-polish.md (premium UI & motion notes)
   scripts/                # build / data / runtime scripts
-  tests/                  # 34 Vitest suites + setup.ts (incl. motion-effects.test.tsx)
+  tests/                  # 38 Vitest suites + setup.ts (incl. motion-effects.test.tsx)
 public/                   # Earth textures (WebP), models/ (GLBs + NOTICE.md),
                           # draco/ (lazy decoder), icons/ + sw.js (PWA),
                           # data/ (snapshots ignored; SATCAT + transmitter JSONs)
@@ -336,7 +339,9 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 - 支持类型（全部 / 载荷 / 碎片 / 火箭体 / 未知）、碎片开关、高度区间、轨道类型、仅太阳同步轨道、倾角区间与发射年份筛选。
 
 **🛸 轨道分析**
-- **交会扫描**：在 6–72 小时窗口、5–200 km 阈值内比对主目标与全部已加载物体，输出最近接近时刻、最近距离、相对速度、当前距离与星下点。可在 Worker 扫描前按副目标类型（载荷 / 碎片 / 火箭体 / 未知）过滤，结果支持按距离、时刻、相对速度或当前距离排序、按名称/NORAD 文本筛选，并导出 CSV。
+- **交会几何** — 展开一次交会结果，可查看最近接时刻次目标相对主目标的位置，以及惯性速度差在主目标径向、横向和轨道面法向上的投影。三条位置分量条以中央为零点，按此次交会中最大的分量绝对值缩放。轨道法向夹角可区分同向与逆向运动。结果是轨道根数推算的几何量，计算碰撞概率还需考虑轨道误差和目标尺寸。
+- **目标详情** — 显示估算半长轴、平均运动，以及场景时间在根数历元之前还是之后。
+- **交会扫描**：在 6–72 小时窗口、5–200 km 阈值内比对主目标与全部已加载物体，输出最近接近时刻、最近距离、相对速度、扫描起点距离与星下点。可在 Worker 扫描前按副目标类型（载荷 / 碎片 / 火箭体 / 未知）过滤，结果支持按距离、时刻、相对速度或扫描起点距离排序、按名称/NORAD 文本筛选，并导出 CSV。
 - **过境预测**：24 小时 / 48 小时 / 7 天过境表，支持手动经纬度、浏览器定位、本地记忆坐标或 30 个城市的离线**地点预设**；最低仰角与仅可目视筛选；升起/最高/落下方位、最高仰角、持续时长、最高点太阳高度、极坐标天空图、跳转到过境、CSV 导出，以及带 10 分钟提醒的 **`.ics` 日历导出**。
 - **今晚亮星过境**：独立页签重放未来 24 小时内精选亮目标（国际空间站、中国空间站、哈勃、蓝行者 3 号等）与关注目标的可见过境，按朗伯相位模型（Heavens-Above 标准星等约定）估算最高点视星等并排序，支持亮度阈值筛选、跳转到过境与 `.ics` 导出。
 - **头顶天空（Sky now）**分析页：基于实时场景位置的全天穹顶与按仰角排序的列表，支持最低仰角与只看可目视物体。
@@ -451,6 +456,7 @@ ipconfig
 | `npm run build` | 生产构建（`next build --webpack`） |
 | `npm start` | 运行生产构建 |
 | `npm run start:standalone` | 运行独立生产包，`NEXT_PUBLIC_DATA_MODE` 保持与构建时一致 |
+| `node project/scripts/runtime/verify-density.cjs` | 在包含 active 目录的本地快照服务上检查绘制上限。默认 3 万，可在筛选面板切换到 1 万或 5 万。通过 `TARGET_URL` 指定服务地址，合成数据只在测试浏览器内生效。 |
 | `npm run typecheck` | 运行 TypeScript 检查 |
 | `npm run lint` | 运行 ESLint |
 | `npm test` | 运行一次 Vitest 测试 |
@@ -480,7 +486,7 @@ src/
                           # redesign.css（黑/琥珀任务控制台视觉层）、
                           # premium.css（玻璃表面、动态描边、控件）、
                           # motion.css（涟漪、聚光、倾斜、高光）、
-                          # loader.css（轨道加载器、极光、品牌环绕）
+                          # loader.css、mobile.css、analysis-detail.css
   components/             # 19 个组件：外壳、抽屉、面板、分析页、今晚亮星
                           # 过境、时间轴、天空穹顶、观测点输入、TLE/OMM 导入、
                           # 天空图、PWA 注册、错误边界、OrbitalLoader、AnimatedNumber
@@ -510,7 +516,7 @@ project/                  # 仓库辅助文件（不随应用发布）
                           # feature-survey.md（竞品调研与差距分析）、
                           # ui-polish.md（高级界面与动效说明）
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 34 个 Vitest 套件 + setup.ts（含 motion-effects.test.tsx）
+  tests/                  # 38 个 Vitest 套件 + setup.ts（含 motion-effects.test.tsx）
 public/                   # 地球贴图（WebP）、models/（GLB + NOTICE.md）、
                           # draco/（懒加载解码器）、icons/ + sw.js（PWA）、
                           # data/（快照已忽略；SATCAT 与发射机 JSON）

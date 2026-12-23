@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import type {
+  EncounterFrame,
   ObjectClass,
   OmmRecord,
   PropagatedObject,
@@ -54,6 +55,40 @@ import { SkyNowPanel } from "./SkyView";
 import { TonightPanel, type TonightRow } from "./TonightPanel";
 
 export type PrimaryCandidate = { groupId: string; record: OmmRecord };
+
+function EncounterDetails({ frame, t }: { frame: EncounterFrame; t: Copy }) {
+  const extent = Math.max(1e-9, ...frame.offsetKm.map(Math.abs));
+  return (
+    <div className="encounter-frame">
+      <table>
+        <caption>{t.encounterAxes}</caption>
+        <thead>
+          <tr><th>RTN</th><th>Δr (km)</th><th>Δv (km/s)</th></tr>
+        </thead>
+        <tbody>
+          {["R", "T", "N"].map((axis, index) => {
+            const value = frame.offsetKm[index];
+            const width = Math.abs(value) / extent * 50;
+            return (
+              <tr key={axis}>
+                <th scope="row">{axis}</th>
+                <td>
+                  {value.toFixed(3)}
+                  <span className="offset-track" aria-hidden="true">
+                    <i style={{ left: (value < 0 ? 50 - width : 50) + "%", width: width + "%" }} />
+                  </span>
+                </td>
+                <td>{frame.velocityKmS[index].toFixed(3)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div>{t.planeAngle} <strong>{frame.planeAngleDeg.toFixed(2)}°</strong></div>
+      <small>{t.encounterNote}</small>
+    </div>
+  );
+}
 
 /** Short passes must not round down to a meaningless "0m". */
 function formatPassDuration(durationSec: number) {
@@ -428,7 +463,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                         <option value="miss">{t.sortByMiss}</option>
                         <option value="time">{t.sortByTime}</option>
                         <option value="speed">{t.sortBySpeed}</option>
-                        <option value="current">{t.sortByCurrent}</option>
+                        <option value="current">{t.currentSeparation}</option>
                       </select>
                     </label>
                     <button
@@ -503,6 +538,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                                 ? "—"
                                 : `${formatNumber(hit.currentDistanceKm, 0)} km`}
                             </span>
+                            {hit.frame ? <EncounterDetails frame={hit.frame} t={t} /> : null}
                             {onJumpToTca || onToggleCompare ? (
                               <div className="hit-actions">
                                 {onJumpToTca ? (

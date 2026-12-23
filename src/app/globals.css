@@ -1,8 +1,4 @@
-/* Global stylesheet entry point. Three partials in cascade order: base
-   (reset + app layout), panels (panels + navigation chrome), stage (stage,
-   overlays, theme surfaces, focus ring). The theme and focus rules stay in
-   the last partial so they still win over component-level declarations.
-   Edit the partial rather than this file. */
+/* Keep responsive overrides after the surface and motion layers. */
 @import "./styles/base.css";
 @import "./styles/panels.css";
 @import "./styles/stage.css";
@@ -11,3 +7,5 @@
 @import "./styles/premium.css";
 @import "./styles/motion.css";
 @import "./styles/loader.css";
+@import "./styles/mobile.css";
+@import "./styles/analysis-detail.css";

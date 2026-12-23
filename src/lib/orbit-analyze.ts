@@ -20,10 +20,12 @@ import {
   sunDirectionEci,
   vectorDifference,
   vectorDistance,
-  vectorMagnitude
+  vectorMagnitude,
+  type Vector3
 } from "./orbit-elements";
 import type {
   EciState,
+  EncounterFrame,
   IlluminationTransition,
   ObjectClass,
   OmmRecord,
@@ -67,6 +69,36 @@ function stateAt(satrec: ReturnType<typeof createSatrec>, at: Date): EciState | 
   }
   if (!isFiniteVector(result.position) || !isFiniteVector(result.velocity)) return null;
   return { positionKm: result.position, velocityKmS: result.velocity };
+}
+
+function cross(a: Vector3, b: Vector3): Vector3 {
+  return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x };
+}
+
+function dot(a: Vector3, b: Vector3) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function unit(v: Vector3) {
+  const length = vectorMagnitude(v);
+  if (!Number.isFinite(length) || length < 1e-12) return null;
+  return { x: v.x / length, y: v.y / length, z: v.z / length };
+}
+
+/** Both states must refer to the same TCA. The velocity is not a rotating-frame derivative. */
+export function encounterFrame(primary: EciState, secondary: EciState): EncounterFrame | null {
+  const radial = unit(primary.positionKm);
+  const normal = unit(cross(primary.positionKm, primary.velocityKmS));
+  const otherNormal = unit(cross(secondary.positionKm, secondary.velocityKmS));
+  if (!radial || !normal || !otherNormal) return null;
+  const transverse = cross(normal, radial);
+  const project = (v: Vector3): [number, number, number] =>
+    [dot(v, radial), dot(v, transverse), dot(v, normal)];
+  return {
+    offsetKm: project(vectorDifference(secondary.positionKm, primary.positionKm)),
+    velocityKmS: project(vectorDifference(secondary.velocityKmS, primary.velocityKmS)),
+    planeAngleDeg: Math.atan2(vectorMagnitude(cross(normal, otherNormal)), dot(normal, otherNormal)) * 180 / Math.PI
+  };
 }
 
 function sampleTimesFor(startMs: number, endMs: number, stepMs: number) {
@@ -444,13 +476,10 @@ export function scanRendezvous(
     let closestLongitudeDeg: number | null = null;
     let closestAltitudeKm: number | null = null;
     const closestAt = new Date(encounter.atMs);
-    const closestResult = propagate(satrec, closestAt);
-    if (
-      closestResult &&
-      typeof closestResult.position !== "boolean" &&
-      isFiniteVector(closestResult.position)
-    ) {
-      const geodetic = eciToGeodetic(closestResult.position, gstime(closestAt));
+    const closestResult = stateAt(satrec, closestAt);
+    const primaryAtTca = refinedPrimaryStates.get(encounter.atMs) ?? stateAt(primarySatrec, closestAt);
+    if (closestResult) {
+      const geodetic = eciToGeodetic(closestResult.positionKm, gstime(closestAt));
       if (
         Number.isFinite(geodetic.latitude) &&
         Number.isFinite(geodetic.longitude) &&
@@ -463,6 +492,7 @@ export function scanRendezvous(
     }
 
     hits.push({
+      frame: primaryAtTca && closestResult ? encounterFrame(primaryAtTca, closestResult) : null,
       noradId: String(record.NORAD_CAT_ID),
       name: record.OBJECT_NAME,
       groupId: secondary.groupId,

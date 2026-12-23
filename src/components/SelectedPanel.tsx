@@ -17,6 +17,7 @@ import {
 
 import {
   dataAgeHours,
+  EARTH_RADIUS_KM,
   parseOmmEpoch,
   type IlluminationTransition,
   type KeplerianSummary,
@@ -232,7 +233,9 @@ export function SelectedPanel({
               className={staleAge ? "stale-value" : undefined}
               title={staleAge ? t.epochExtrapolationWarning : undefined}
             >
-              {formatDataAge(ageHours ?? 0, t)}
+              {ageHours === null ? "—" : (
+                <>{ageHours < 0 ? t.beforeEpoch : t.afterEpoch} {formatDataAge(ageHours, t)}</>
+              )}
             </strong>
             <span>{t.trackFrame}</span>
             <strong>{t.inertialTrack}</strong>
@@ -290,6 +293,10 @@ export function SelectedPanel({
                 <strong>{t[REGIME_LABELS[keplerian.regime]]}</strong>
                 <span>{t.orbitPeriod}</span>
                 <strong>{keplerian.periodMinutes.toFixed(1)} min</strong>
+                <span>{t.semiMajor}</span>
+                <strong>{formatNumber(EARTH_RADIUS_KM + (keplerian.perigeeKm + keplerian.apogeeKm) / 2, 1)} km</strong>
+                <span>{t.meanMotion}</span>
+                <strong>{keplerian.meanMotion.toFixed(5)} rev/d</strong>
                 <span>{t.perigee}</span>
                 <strong>{formatNumber(keplerian.perigeeKm, 0)} km</strong>
                 <span>{t.apogee}</span>

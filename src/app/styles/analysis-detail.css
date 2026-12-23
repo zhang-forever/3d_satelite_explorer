@@ -1,0 +1,49 @@
+.encounter-frame {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+  line-height: 1.5;
+  font-size: 12px;
+}
+
+.encounter-frame table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.encounter-frame caption {
+  color: var(--amber);
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+.encounter-frame th:first-child { text-align: left; }
+.encounter-frame :is(th, td) { padding: 5px 1px; }
+.encounter-frame td { color: var(--text); }
+
+.encounter-frame .offset-track {
+  display: block;
+  position: relative;
+  height: 4px;
+  margin-top: 4px;
+  background: linear-gradient(90deg, var(--line) 49%, var(--muted) 49% 51%, var(--line) 51%);
+}
+
+.offset-track i {
+  position: absolute;
+  height: 100%;
+  background: var(--amber);
+}
+
+.encounter-frame small {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: normal;
+}

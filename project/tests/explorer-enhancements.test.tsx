@@ -180,6 +180,7 @@ async function mountExplorer() {
 }
 
 const hit: RendezvousScanHit = {
+  frame: { offsetKm: [0, -3.2, 0], velocityKmS: [0.42, 0, 0], planeAngleDeg: 0 },
   noradId: "25545",
   name: "TEST 25545",
   groupId: "active",
@@ -356,6 +357,9 @@ describe("rendezvous hit actions", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    const frame = screen.getByRole("table", { name: /Primary RTN/ });
+    expect(frame).toHaveTextContent("-3.200");
+    expect(frame).toHaveTextContent("0.420");
     fireEvent.click(screen.getByRole("button", { name: "Jump to TCA" }));
 
     const globe = screen.getByTestId("globe-stub");

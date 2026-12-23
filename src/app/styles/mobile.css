@@ -1,0 +1,232 @@
+/* The phone rail shares its inset with the stage and the bottom sheet. */
+@media (max-width: 760px) {
+  .app-shell {
+    --dock-height: calc(56px + env(safe-area-inset-bottom, 0px));
+    min-height: 100dvh;
+  }
+
+  .stage {
+    min-height: calc(100dvh - var(--dock-height));
+    isolation: isolate;
+  }
+
+  .nav-rail {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    justify-items: center;
+    gap: 2px;
+    height: var(--dock-height);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-right: 0;
+  }
+
+  .rail-group {
+    display: contents;
+  }
+
+  .rail-button {
+    width: min(100%, 52px);
+    height: 44px;
+  }
+
+  .rail-button[aria-pressed="true"]::before {
+    inset: auto 10px 2px;
+    width: auto;
+    height: 2px;
+  }
+
+  .drawer {
+    bottom: var(--dock-height);
+    max-height: min(68dvh, calc(100dvh - var(--dock-height) - 8px));
+    border-right: 0;
+  }
+
+  .drawer-header {
+    padding: 6px 10px;
+    gap: 4px;
+  }
+
+  .drawer-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .drawer-body {
+    padding: 12px;
+    overscroll-behavior-y: contain;
+  }
+
+  .drawer-actions .mini-button {
+    min-height: 38px;
+    padding-inline: 7px;
+  }
+
+  .drawer-actions .icon-button,
+  .topbar .icon-button {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .topbar {
+    top: max(8px, env(safe-area-inset-top));
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .topbar .metric {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  .sat-follow {
+    top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+    width: max-content;
+    padding-block: 4px;
+  }
+
+  .sat-follow-exit {
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .sat-popup.sat-popup-pinned {
+    top: calc(max(8px, env(safe-area-inset-top)) + 106px);
+    right: 10px;
+  }
+
+  .timeline {
+    gap: 4px;
+    padding: 6px 8px;
+    max-height: 45dvh;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .timeline-step {
+    height: 34px;
+    font-size: 10.5px;
+  }
+
+  .timeline > .range-label {
+    margin: 0;
+  }
+
+  .timeline .range-label input[type="range"] {
+    height: 28px;
+    background-size: 100% 4px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+}
+
+@media (max-width: 359px) {
+  .topbar .metric svg {
+    display: none;
+  }
+
+  .timeline-clock {
+    white-space: normal;
+    flex-basis: 76px;
+  }
+}
+
+/* Leave the globe exposed beside the sheet in landscape. */
+@media (max-width: 760px) and (orientation: landscape) {
+  .drawer {
+    top: 0;
+    right: auto;
+    width: min(100%, 340px);
+    max-height: none;
+    padding-left: env(safe-area-inset-left);
+    border-radius: 0 14px 14px 0;
+  }
+
+  .drawer-open :is(.timeline, .topbar) {
+    visibility: hidden;
+  }
+}
+
+@media (min-width: 520px) and (max-width: 760px) and (orientation: landscape) {
+  .timeline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    bottom: 6px;
+  }
+
+  .timeline-transport {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .timeline-steps {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .timeline-epoch-warning {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Wide phones use the vertical rail. Keep Tools in view even at 360px high. */
+@media (min-width: 761px) and (max-height: 500px) {
+  .app-shell, .stage {
+    min-height: 100dvh;
+  }
+
+  .inspector, .nav-rail {
+    max-height: 100dvh;
+  }
+
+  .nav-rail {
+    padding: 4px 0;
+    gap: 4px;
+    overflow-y: auto;
+  }
+
+  .rail-brand, .stage-hint, .legend {
+    display: none;
+  }
+
+  .rail-group, .rail-group + .rail-group {
+    flex-shrink: 0;
+    gap: 4px;
+    padding: 0;
+  }
+
+  .rail-button {
+    width: 44px;
+    height: clamp(40px, 12dvh, 44px);
+  }
+
+  .timeline {
+    inset: auto 8px 8px;
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .timeline-jump input[type="datetime-local"] {
+    min-width: 0;
+  }
+}
+
+/* On short screens the pinned duplicate would cover the model and Exit.
+   Keep the same telemetry available in the inspector. */
+@media (max-height: 500px) and (max-width: 1080px) {
+  .sat-popup.sat-popup-pinned {
+    display: none;
+  }
+}
+
+/* Avoid a full-screen animation and repeated backdrop sampling on touch GPUs. */
+@media (pointer: coarse), (max-width: 760px) {
+  .app-shell::before {
+    content: none;
+  }
+
+  .drawer, .inspector, .topbar, .timeline, .sat-follow, .sat-popup,
+  .sat-popup.sat-popup-pinned .sat-popup-card, .sat-popup-card {
+    backdrop-filter: none;
+  }
+}

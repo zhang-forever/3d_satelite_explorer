@@ -574,6 +574,8 @@ describe("orbital input and encounter regressions", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0].closestAt).toBe(reference.closestAt);
     expect(hits[0].missDistanceKm).toBeCloseTo(reference.missDistanceKm, 8);
+    expect(Math.hypot(...hits[0].frame!.offsetKm)).toBeCloseTo(reference.missDistanceKm, 8);
+    expect(Math.hypot(...hits[0].frame!.velocityKmS)).toBeCloseTo(reference.relativeSpeedKmS, 8);
   });
 
   it("still excludes encounters outside the cutoff after refinement", () => {
