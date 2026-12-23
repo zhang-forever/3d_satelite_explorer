@@ -14,11 +14,13 @@ import {
 } from "lucide-react";
 
 import { IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
-import { formatDateTime, formatNumber } from "@/lib/explorer-utils";
+import { formatDateTime } from "@/lib/explorer-utils";
 import type { Copy } from "@/lib/i18n";
 import type { SceneStore } from "@/lib/sceneStore";
 
 import { useSceneCounts } from "@/hooks/useSceneStore";
+
+import { AnimatedNumber } from "./AnimatedNumber";
 
 type ExplorerTopBarProps = {
   t: Copy;
@@ -57,12 +59,12 @@ export const ExplorerTopBar = memo(function ExplorerTopBar({
     <div className="topbar">
       <div className="metric">
         <Database size={16} />
-        <span>{formatNumber(indexedCount)}</span>
+        <AnimatedNumber value={indexedCount} />
         <small>{t.objects}</small>
       </div>
       <div className="metric">
         <LocateFixed size={16} />
-        <span data-testid="propagated-count">{formatNumber(visibleCount)}</span>
+        <AnimatedNumber value={visibleCount} data-testid="propagated-count" />
         <small>{t.visible}</small>
       </div>
       <div className="metric wide">

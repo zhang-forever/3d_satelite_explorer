@@ -94,3 +94,44 @@ Earlier "left out" entries for visual magnitude and SATCAT metadata above are su
 - `npm run verify:runtime`: 20,018 indexed / ~19,977 visible objects, no page errors or bad responses.
 - `npm run verify:smoke`: frame budget, long-task, 60× and 600× motion budgets all true.
 - Browser check: place preset → coordinates, 7-day pass list + expand + ICS download (12 events / 12 alarms), observer Doppler shift, Sky now tab (863 above horizon), sky overlay, watchlist upcoming pass (CSS/Tianhe), night mode toggle.
+
+## UI polish round (December 2026)
+
+The visual review found the interface functionally complete but visually flat:
+panels and toolbars had plain single-tone surfaces, controls gave little
+hover/press feedback and no motion, secondary text was small and faint, and
+empty and first-load states were bare text or a legacy pill. Drawing on
+patterns from React Bits, Aceternity UI, Motion Primitives, Cult UI, Animate UI
+and libraries.dev, everything was reimplemented locally with zero new npm
+dependencies (concepts, not packages).
+
+What was added:
+
+- Glass surfaces with top highlights, amber wash and deeper shadows across
+  panels, overlays and toolbars; amber focus rings, selection colour, custom
+  scrollbars and clearer typography (`--faint` raised to `#8c8c8c`).
+- Active/toggled controls (rail buttons, icon/text buttons, segmented tabs,
+  active catalog rows, status pills) get a static conic-gradient border accent
+  (animating a registered custom property was dropped after it showed up as a
+  55–68 ms long task in `verify:smoke`); analysis tabs get an animated
+  underline and expose `aria-pressed`.
+- Micro-interactions: delegated click ripple, pointer spotlight with sheen,
+  and ±5° 3D tilt on catalog/pass/search/tool rows; single rAF, fine-pointer
+  only, skipped under reduced motion.
+- An `OrbitalLoader` first-load status card with CSS-only orbital rings and
+  scan bar, a rail-brand orbit dot, a slow shell aurora and a live dot on the
+  stage hint.
+- Top-bar indexed/visible counts animate with an SSR-safe `AnimatedNumber`.
+- Search results show a class-colour dot; empty states get a dashed card
+  treatment, and controlled components respect `prefers-reduced-motion`.
+- Closing search drops the result subscription while keeping the globe filter.
+  Each rank retains at most one page of candidates. Search shortcuts leave
+  input method composition alone, and clearing search restores input focus.
+- Verification on 2026-12-23: 34 test files / 440 tests, typecheck and lint clean;
+  `npm run verify:runtime` on the production snapshot build reports no
+  console or page errors (20,018 indexed / 19,944 visible, 18 catalogs);
+  `npm run verify:smoke` passes all budgets (median 13.3 ms, p95 13.6 ms,
+  0 long tasks, smooth 60×/600× motion).
+
+Implementation details, cascade ownership, tuning knobs and constraints are in
+[ui-polish.md](ui-polish.md).

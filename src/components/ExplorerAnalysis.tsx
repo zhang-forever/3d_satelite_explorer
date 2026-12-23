@@ -244,6 +244,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
             <button
               type="button"
               className={analysisTab === "rendezvous" ? "active" : ""}
+              aria-pressed={analysisTab === "rendezvous"}
               onClick={() => onAnalysisTabChange("rendezvous")}
             >
               <Radar size={14} /> {t.rendezvous}
@@ -251,6 +252,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
             <button
               type="button"
               className={analysisTab === "passes" ? "active" : ""}
+              aria-pressed={analysisTab === "passes"}
               onClick={() => onAnalysisTabChange("passes")}
             >
               <Telescope size={14} /> {t.passes}
@@ -258,6 +260,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
             <button
               type="button"
               className={analysisTab === "sky" ? "active" : ""}
+              aria-pressed={analysisTab === "sky"}
               onClick={() => onAnalysisTabChange("sky")}
             >
               <Eye size={14} /> {t.skyNow}
@@ -265,6 +268,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
             <button
               type="button"
               className={analysisTab === "tonight" ? "active" : ""}
+              aria-pressed={analysisTab === "tonight"}
               onClick={() => onAnalysisTabChange("tonight")}
             >
               <Sparkles size={14} /> {t.tonight}

@@ -1,0 +1,590 @@
+/* ==========================================================================
+   Premium polish layer — mission-control surfaces, controls and typography.
+   Loaded after redesign.css and before motion.css. Decoration only: no layout,
+   sizing or behaviour changes. Colours derive from theme tokens so red night
+   mode keeps working. motion.css owns ::after spotlight/sheen and tilt, so
+   this file never touches ::after and never adds hover transforms on cards.
+   ========================================================================== */
+
+:root {
+  --premium-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --premium-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --premium-hi: rgba(255, 255, 255, 0.07);
+}
+
+/* ---- 1. Glass surfaces --------------------------------------------------- */
+
+.panel {
+  background-image: linear-gradient(180deg, var(--premium-hi), transparent 46%),
+    linear-gradient(155deg, color-mix(in srgb, var(--amber) 4%, transparent), transparent 54%);
+  border-color: color-mix(in srgb, var(--line) 84%, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 16px 40px -28px rgba(0, 0, 0, 0.9);
+}
+
+.elements-section,
+.insights,
+.tool-color-modes {
+  background-image: linear-gradient(180deg, var(--premium-hi), transparent 46%),
+    linear-gradient(160deg, color-mix(in srgb, var(--panel-strong) 84%, transparent), color-mix(in srgb, var(--panel-strong) 64%, transparent));
+  border-color: color-mix(in srgb, var(--line) 84%, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 16px 38px -28px rgba(0, 0, 0, 0.92);
+}
+
+.elements-section.satellite-record { border-color: color-mix(in srgb, var(--amber) 14%, var(--line)); }
+
+.topbar,
+.timeline,
+.legend,
+.sat-popup-card,
+.rail-tooltip,
+.drawer,
+.inspector {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.075), transparent 42%),
+    linear-gradient(155deg, color-mix(in srgb, var(--amber) 5%, transparent), transparent 58%),
+    linear-gradient(180deg, var(--panel-strong), color-mix(in srgb, var(--panel-strong) 94%, black));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 60px -28px rgba(0, 0, 0, 0.92),
+    0 12px 34px -26px color-mix(in srgb, var(--amber) 55%, transparent);
+}
+
+/* Floating overlays stay a touch translucent so the globe reads through. */
+.legend,
+.sat-popup-card {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 42%),
+    linear-gradient(155deg, color-mix(in srgb, var(--amber) 5%, transparent), transparent 58%),
+    linear-gradient(180deg, color-mix(in srgb, var(--panel-strong) 88%, transparent), color-mix(in srgb, var(--panel-strong) 78%, transparent));
+}
+
+/* ---- 2. Cards, rows & chips ---------------------------------------------- */
+
+.catalog-item,
+.pass-row,
+.tool-row {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.catalog-item:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 12px 28px -20px rgba(0, 0, 0, 0.9),
+    0 8px 24px -20px color-mix(in srgb, var(--amber) 70%, transparent);
+}
+
+.pass-row:hover {
+  border-color: color-mix(in srgb, var(--amber) 26%, var(--line));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.065), 0 12px 26px -22px rgba(0, 0, 0, 0.9);
+}
+
+.tool-row:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 26px -22px rgba(0, 0, 0, 0.9),
+    0 8px 22px -18px color-mix(in srgb, var(--amber) 65%, transparent);
+}
+
+.catalog-meta { color: color-mix(in srgb, var(--amber) 72%, var(--text)); }
+
+.pass-row,
+.detail-grid strong { font-variant-numeric: tabular-nums; }
+
+.search-result {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  transition: transform 0.18s var(--premium-ease), background-color 0.2s var(--premium-ease),
+    box-shadow 0.24s var(--premium-ease), color 0.18s ease;
+}
+
+.search-result:hover,
+.search-result.active {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 12%, transparent), color-mix(in srgb, var(--amber) 3%, transparent));
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--amber) 72%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.search-suggestion {
+  transition: background-color 0.2s var(--premium-ease), box-shadow 0.22s var(--premium-ease),
+    color 0.18s ease, transform 0.16s var(--premium-spring);
+}
+
+.search-suggestion:hover {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 10%, transparent), transparent);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--amber) 72%, transparent);
+}
+
+.search-suggestion:active { transform: scale(0.985); }
+
+.insight-chip {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.2s var(--premium-ease), background-color 0.2s var(--premium-ease);
+}
+
+.insight-chip:hover { border-color: color-mix(in srgb, var(--amber) 32%, transparent); }
+
+/* ---- 3. Buttons micro-states --------------------------------------------- */
+
+.icon-button,
+.text-button,
+.mini-button,
+.timeline-step,
+.search-suggestion,
+.rail-button {
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.22s var(--premium-ease), border-color 0.22s var(--premium-ease),
+    color 0.18s ease, box-shadow 0.26s var(--premium-ease), transform 0.18s var(--premium-spring);
+}
+
+.icon-button {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.03)), rgba(12, 12, 12, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 14px -10px rgba(0, 0, 0, 0.7);
+}
+
+.icon-button:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 22px -14px color-mix(in srgb, var(--amber) 75%, transparent);
+}
+
+.icon-button:active {
+  transform: scale(0.94);
+}
+
+.text-button,
+.mini-button {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03)), rgba(12, 12, 12, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 14px -10px rgba(0, 0, 0, 0.7);
+}
+
+.text-button:hover,
+.mini-button:hover:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 20px -14px color-mix(in srgb, var(--amber) 70%, transparent);
+}
+
+.text-button:hover {
+  transform: translateY(-1px);
+}
+
+.text-button:active,
+.mini-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.text-button.scan-button {
+  border-color: color-mix(in srgb, var(--amber) 38%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 18%, transparent), color-mix(in srgb, var(--amber) 7%, transparent)), rgba(12, 12, 12, 0.4);
+  color: color-mix(in srgb, var(--amber) 82%, white);
+}
+
+.timeline-step {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015)), rgba(8, 8, 8, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.timeline-step:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 16px -12px color-mix(in srgb, var(--amber) 75%, transparent);
+}
+
+.timeline-step:active,
+.rail-button:active {
+  transform: scale(0.94);
+}
+
+/* ---- 4. Static conic border accent --------------------------------------- */
+/* border-box conic ring + padding-box fill: Chromium/WebKit/Firefox, follows
+   border-radius, leaves ::before/::after free for other layers. */
+
+.rail-button[aria-pressed="true"],
+.icon-button.toggled,
+.icon-button.strong,
+.text-button.toggled,
+.segmented button.active,
+.catalog-item.active,
+.legend-modes button.active,
+.status-pill {
+  --ui-ring: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--ui-accent, var(--amber)) 8%, transparent) 0deg,
+    color-mix(in srgb, var(--ui-accent, var(--amber)) 80%, white) 68deg,
+    color-mix(in srgb, var(--ui-accent, var(--amber)) 26%, transparent) 140deg,
+    color-mix(in srgb, var(--ui-accent, var(--amber)) 6%, transparent) 210deg,
+    color-mix(in srgb, var(--ui-accent, var(--amber)) 62%, transparent) 292deg,
+    color-mix(in srgb, var(--ui-accent, var(--amber)) 8%, transparent) 360deg
+  );
+}
+
+.rail-button[aria-pressed="true"],
+.icon-button.toggled,
+.text-button.toggled,
+.segmented button.active,
+.legend-modes button.active {
+  --ui-fill: linear-gradient(145deg, color-mix(in srgb, var(--amber) 22%, var(--panel-strong)), color-mix(in srgb, var(--amber) 7%, var(--panel-strong)));
+  border-color: transparent;
+  background: var(--ui-fill) padding-box, var(--ui-ring) border-box;
+  color: color-mix(in srgb, var(--amber) 55%, white);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 10px 24px -16px color-mix(in srgb, var(--amber) 90%, transparent);
+}
+
+.rail-button[aria-pressed="true"]:hover,
+.icon-button.toggled:hover,
+.text-button.toggled:hover {
+  color: color-mix(in srgb, var(--amber) 42%, white);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 12px 28px -14px color-mix(in srgb, var(--amber) 100%, transparent);
+}
+
+.legend-modes button.active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 0 10px -2px color-mix(in srgb, var(--amber) 65%, transparent);
+}
+
+.icon-button.strong {
+  --ui-accent: var(--amber);
+  --ui-fill: linear-gradient(145deg, color-mix(in srgb, var(--amber) 82%, white), color-mix(in srgb, var(--amber) 76%, black));
+  border-color: transparent;
+  background: var(--ui-fill) padding-box, var(--ui-ring) border-box;
+  color: #0a0a0a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 12px 26px -14px color-mix(in srgb, var(--amber) 85%, transparent);
+}
+
+.icon-button.strong:hover {
+  --ui-fill: linear-gradient(145deg, color-mix(in srgb, var(--amber) 68%, white), color-mix(in srgb, var(--amber) 86%, black));
+  color: #0a0a0a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 14px 30px -12px color-mix(in srgb, var(--amber) 95%, transparent);
+}
+
+.catalog-item.active {
+  --ui-accent: var(--group-color, var(--amber));
+  --ui-fill: linear-gradient(135deg, color-mix(in srgb, var(--group-color, var(--amber)) 13%, var(--panel-strong)), color-mix(in srgb, var(--panel-strong) 92%, black));
+  border-color: transparent;
+  background: var(--ui-fill) padding-box, var(--ui-ring) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 30px -22px color-mix(in srgb, var(--group-color, var(--amber)) 90%, transparent);
+}
+
+.status-pill {
+  --ui-accent: var(--amber);
+  --ui-fill: linear-gradient(180deg, color-mix(in srgb, var(--amber) 12%, var(--panel-strong)), color-mix(in srgb, var(--amber) 5%, var(--panel-strong)));
+  border-color: transparent;
+  background: var(--ui-fill) padding-box, var(--ui-ring) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.status-pill.sunlit,
+.status-pill.visible-badge {
+  --ui-fill: linear-gradient(180deg, color-mix(in srgb, var(--amber) 24%, var(--panel-strong)), color-mix(in srgb, var(--amber) 10%, var(--panel-strong)));
+  color: color-mix(in srgb, var(--amber) 82%, white);
+}
+
+.status-pill.eclipsed {
+  --ui-accent: color-mix(in srgb, var(--text) 55%, var(--muted));
+  --ui-fill: linear-gradient(180deg, color-mix(in srgb, var(--text) 14%, var(--panel-strong)), color-mix(in srgb, var(--text) 6%, var(--panel-strong)));
+  color: var(--muted);
+}
+
+.status-pill.regime {
+  --ui-fill: linear-gradient(180deg, color-mix(in srgb, var(--amber) 16%, var(--panel-strong)), color-mix(in srgb, var(--amber) 6%, var(--panel-strong)));
+  color: color-mix(in srgb, var(--amber) 88%, white);
+}
+
+/* ---- 5. Segmented controls & tabs ---------------------------------------- */
+
+.segmented {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), rgba(16, 16, 16, 0.38));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.015), 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.segmented button {
+  transition: background-color 0.22s var(--premium-ease), border-color 0.22s var(--premium-ease),
+    color 0.18s ease, box-shadow 0.26s var(--premium-ease), transform 0.16s var(--premium-spring);
+}
+
+.segmented button:hover:not(.active) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.segmented button:active { transform: scale(0.97); }
+
+.analysis-tabs button {
+  position: relative;
+  font-weight: 560;
+}
+
+.analysis-tabs button.active {
+  font-weight: 650;
+}
+
+.analysis-tabs button::after {
+  content: "";
+  position: absolute;
+  right: 26%;
+  bottom: 2px;
+  left: 26%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--amber) 75%, white), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleX(0.35);
+  transition: transform 0.38s var(--premium-spring), opacity 0.22s ease;
+}
+
+.analysis-tabs button.active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.legend-modes button {
+  /* 1px transparent border + 1px less padding keeps the pill's outer size. */
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  transition: background-color 0.2s var(--premium-ease), border-color 0.2s var(--premium-ease),
+    color 0.18s ease, box-shadow 0.2s var(--premium-ease);
+}
+
+.legend-modes button:hover:not(.active) { background: rgba(255, 255, 255, 0.06); }
+
+/* ---- 6. Topbar, timeline, inputs ----------------------------------------- */
+
+.topbar .metric {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015)), color-mix(in srgb, var(--panel-strong) 55%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 16px -14px rgba(0, 0, 0, 0.9);
+  transition: border-color 0.2s var(--premium-ease), box-shadow 0.22s var(--premium-ease);
+}
+
+.topbar .metric.wide { box-shadow: none; }
+
+.topbar .metric svg {
+  color: color-mix(in srgb, var(--amber) 82%, white);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--amber) 35%, transparent));
+}
+
+.topbar .metric:not(.wide) span {
+  background: linear-gradient(180deg, #ffffff 8%, color-mix(in srgb, var(--amber) 72%, var(--text)) 115%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: color-mix(in srgb, var(--amber) 75%, var(--text));
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--amber) 22%, transparent));
+}
+
+.topbar .metric.wide span {
+  color: color-mix(in srgb, var(--text) 88%, var(--muted));
+  letter-spacing: 0.03em;
+}
+
+.timeline-clock,
+.timeline-offset,
+.catalog-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.range-label input[type="range"] {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.range-label input[type="range"]::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 14%, transparent), 0 0 16px color-mix(in srgb, var(--amber) 55%, transparent);
+  transition: box-shadow 0.2s ease, transform 0.2s var(--premium-spring);
+}
+
+.range-label input[type="range"]::-moz-range-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 14%, transparent), 0 0 16px color-mix(in srgb, var(--amber) 55%, transparent);
+  transition: box-shadow 0.2s ease, transform 0.2s var(--premium-spring);
+}
+
+.range-label input[type="range"]:hover::-webkit-slider-thumb,
+.range-label input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--amber) 18%, transparent), 0 0 22px color-mix(in srgb, var(--amber) 75%, transparent);
+}
+
+.range-label input[type="range"]:hover::-moz-range-thumb,
+.range-label input[type="range"]:active::-moz-range-thumb {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--amber) 18%, transparent), 0 0 22px color-mix(in srgb, var(--amber) 75%, transparent);
+}
+
+.search-box {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent), color-mix(in srgb, var(--panel) 92%, transparent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.2s var(--premium-ease), box-shadow 0.22s var(--premium-ease), background-color 0.2s ease;
+}
+
+.search-box:focus-within {
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 13%, transparent),
+    0 10px 26px -18px color-mix(in srgb, var(--amber) 70%, transparent), inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+select:focus,
+input[type="number"]:focus,
+input[type="text"]:focus,
+input[type="datetime-local"]:focus,
+input[type="search"]:focus,
+textarea:focus {
+  border-color: color-mix(in srgb, var(--amber) 58%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 14%, transparent), 0 0 18px -6px color-mix(in srgb, var(--amber) 65%, transparent);
+}
+
+input[type="checkbox"] { accent-color: var(--amber); }
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--amber) 82%, white);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--amber) 16%, transparent), 0 0 18px -2px color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
+/* Keep original corner radii on focused controls (stage.css flattens to 4px). */
+.rail-button:focus-visible { border-radius: 12px; }
+.icon-button:focus-visible { border-radius: 11px; }
+.icon-button.compact:focus-visible { border-radius: 9px; }
+.text-button:focus-visible,
+.mini-button:focus-visible { border-radius: var(--radius-sm); }
+.segmented button:focus-visible,
+.timeline-step:focus-visible { border-radius: 8px; }
+.legend-modes button:focus-visible { border-radius: 999px; }
+
+/* ---- 7. Selection & scrollbars ------------------------------------------- */
+
+::selection {
+  background: color-mix(in srgb, var(--amber) 42%, transparent);
+  color: var(--text);
+}
+
+* {
+  scrollbar-color: color-mix(in srgb, var(--text) 16%, transparent) transparent;
+}
+
+*::-webkit-scrollbar-thumb,
+.drawer-body::-webkit-scrollbar-thumb,
+.inspector::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--text) 20%, transparent), color-mix(in srgb, var(--text) 10%, transparent));
+}
+
+*::-webkit-scrollbar-thumb:hover,
+.drawer-body::-webkit-scrollbar-thumb:hover,
+.inspector::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 55%, transparent), color-mix(in srgb, var(--amber) 25%, transparent));
+}
+
+/* ---- 8. Typography -------------------------------------------------------- */
+
+h1,
+h2,
+.selected-panel .selected-head h2 {
+  text-wrap: balance;
+}
+
+.selected-panel .selected-head h2 {
+  color: var(--text);
+  text-shadow: 0 0 28px color-mix(in srgb, var(--amber) 16%, transparent);
+}
+
+.panel-title,
+.elements-title,
+.drawer-header,
+.legend-head .legend-title,
+.tool-color-label,
+.search-results-head,
+.search-suggest-label,
+.insight-subtitle {
+  letter-spacing: 0.11em;
+}
+
+.elements-title { color: var(--muted); }
+
+/* ---- 9. Responsive & reduced motion -------------------------------------- */
+
+@media (max-width: 760px) {
+  .topbar,
+  .timeline,
+  .legend {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 16px 36px -24px rgba(0, 0, 0, 0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.icon-button, .text-button, .mini-button, .timeline-step, .search-result, .search-suggestion, .segmented button, .legend-modes button, .rail-button),
+  .analysis-tabs button::after {
+    transition: none;
+  }
+
+  :is(.icon-button:active, .text-button:active, .mini-button:active:not(:disabled), .timeline-step:active, .search-suggestion:active, .segmented button:active, .rail-button:active, .text-button:hover) {
+    transform: none;
+  }
+
+  /* Vendor thumb selectors stay separate: an unknown pseudo-element
+     invalidates an entire selector list. */
+  .range-label input[type="range"]::-webkit-slider-thumb { transition: none; }
+  .range-label input[type="range"]::-moz-range-thumb { transition: none; }
+  .range-label input[type="range"]:hover::-webkit-slider-thumb,
+  .range-label input[type="range"]:active::-webkit-slider-thumb { transform: none; }
+  .range-label input[type="range"]:hover::-moz-range-thumb,
+  .range-label input[type="range"]:active::-moz-range-thumb { transform: none; }
+}
+
+/* ---- search result class dot (added during integration) ------------------ */
+
+.search-result-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search-result-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+}
+
+/* Keep metrics legible when the browser suppresses gradient backgrounds. */
+@media (forced-colors: active) {
+  .topbar .metric:not(.wide) span {
+    -webkit-text-fill-color: CanvasText;
+    filter: none;
+  }
+}
+
+/* Solid fallback for engines without color-mix / conic-gradient support. */
+@supports not ((color: color-mix(in srgb, red, blue)) and (background: conic-gradient(red, blue))) {
+  .topbar .metric:not(.wide) span {
+    -webkit-text-fill-color: currentColor;
+    color: var(--text);
+  }
+
+  .rail-button[aria-pressed="true"],
+  .icon-button.toggled,
+  .text-button.toggled,
+  .segmented button.active,
+  .legend-modes button.active,
+  .catalog-item.active,
+  .status-pill {
+    border-color: rgba(251, 191, 36, 0.45);
+    background: rgba(251, 191, 36, 0.14);
+  }
+
+  .icon-button.strong {
+    border-color: rgba(251, 191, 36, 0.9);
+    background: #fbbf24;
+  }
+}
+
+
+/* ---- misc integration polish -------------------------------------------- */
+
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.empty-state {
+  padding: 14px 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.09);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.018);
+  line-height: 1.6;
+  text-align: center;
+}

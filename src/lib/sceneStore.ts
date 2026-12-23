@@ -599,7 +599,8 @@ export class SceneStore {
     for (let i = 0; i < this.length; i += 1) {
       if ((flags[i] & PROPAGATION_VALID) === 0) continue;
       const rank = searchRank(needle, meta[i].noradId, this.nameKeys[i], this.objectIdKeys[i]);
-      if (rank >= 0) buckets[rank].push(i);
+      // Ties keep catalog order. Later hits in a full rank cannot reach the page.
+      if (rank >= 0 && buckets[rank].length < limit) buckets[rank].push(i);
     }
     const rows: PropagatedObject[] = [];
     for (const bucket of buckets) {

@@ -1,0 +1,580 @@
+/* ==========================================================================
+   Ambient mission-control polish + first-load orbital loader.
+   Owns: .stage-loading.orbital-loader, .rail-brand orbits, .app-shell
+   aurora (::before only — ::after belongs to night mode), .stage-hint dot.
+   ========================================================================== */
+
+/* ---- Ambient aurora behind the shell ------------------------------------ */
+
+.app-shell {
+  position: relative;
+  isolation: isolate;
+}
+
+.app-shell::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 42% at 24% 22%, rgba(251, 191, 36, 0.15), transparent 70%),
+    radial-gradient(32% 38% at 78% 14%, rgba(56, 189, 248, 0.08), transparent 72%),
+    radial-gradient(42% 46% at 70% 84%, rgba(251, 191, 36, 0.1), transparent 72%),
+    radial-gradient(30% 34% at 14% 78%, rgba(168, 85, 247, 0.06), transparent 74%);
+  opacity: 0.9;
+  animation: orbital-aurora 24s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+/* ---- Orbital ring around the rail brand --------------------------------- */
+
+.rail-brand {
+  position: relative;
+}
+
+.rail-brand::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 1px solid rgba(251, 191, 36, 0.14);
+  border-top-color: rgba(251, 191, 36, 0.78);
+  border-right-color: rgba(251, 191, 36, 0.3);
+  border-radius: 50%;
+  box-shadow: 0 0 14px -6px rgba(251, 191, 36, 0.7);
+  pointer-events: none;
+  animation: orbital-spin 6s linear infinite;
+}
+
+.rail-brand::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle 2px at 50% 2px,
+    #fde68a 0 55%,
+    rgba(251, 191, 36, 0.35) 100%
+  );
+  filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.9));
+  pointer-events: none;
+  animation: orbital-spin 6s linear infinite;
+}
+
+/* ---- Subtle LIVE dot on the stage hint ---------------------------------- */
+
+.stage-hint::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+  vertical-align: 1px;
+  animation: orbital-live-pulse 2.6s ease-in-out infinite;
+}
+
+/* ---- Loader card (overrides legacy .stage-loading pill styles) ---------- */
+
+.stage-loading.orbital-loader {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: min(356px, calc(100% - 28px));
+  max-width: calc(100vw - 24px);
+  padding: 16px 18px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(251, 191, 36, 0.22);
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 100% at 8% 0%, rgba(251, 191, 36, 0.12), transparent 55%),
+    linear-gradient(180deg, rgba(14, 14, 14, 0.92), rgba(6, 6, 6, 0.94));
+  box-shadow:
+    0 26px 64px -28px rgba(0, 0, 0, 0.92),
+    0 0 46px -22px rgba(251, 191, 36, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px) saturate(120%);
+  color: var(--text);
+  font-size: 12px;
+  letter-spacing: normal;
+  text-align: left;
+  white-space: normal;
+  overflow: hidden;
+  animation: orbital-loader-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stage-loading.orbital-loader::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.7), transparent);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.stage-loading.orbital-loader::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  height: 45%;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(251, 191, 36, 0.06),
+    transparent
+  );
+  pointer-events: none;
+  animation: orbital-scan 4.8s ease-in-out infinite;
+}
+
+/* ---- Visual: SVG rings + thinking core ---------------------------------- */
+
+.orbital-visual {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 0 0 auto;
+  width: 104px;
+  height: 104px;
+  place-items: center;
+}
+
+.orbital-visual::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 250deg,
+    rgba(251, 191, 36, 0.14) 320deg,
+    rgba(251, 191, 36, 0.42) 354deg,
+    transparent 360deg
+  );
+  -webkit-mask: radial-gradient(circle, transparent 0 58%, #000 66% 100%);
+  mask: radial-gradient(circle, transparent 0 58%, #000 66% 100%);
+  pointer-events: none;
+  animation: orbital-spin 5s linear infinite;
+}
+
+.orbital-svg {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.orbital-ring {
+  stroke: rgba(251, 191, 36, 0.16);
+  stroke-width: 1;
+}
+
+.orbital-ring-dashed {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1;
+  stroke-dasharray: 1.5 5.5;
+  transform-box: view-box;
+  transform-origin: center;
+  animation: orbital-spin 26s linear infinite reverse;
+}
+
+.orbital-ring-core {
+  stroke: rgba(251, 191, 36, 0.24);
+  stroke-width: 1;
+}
+
+.orbital-arm {
+  transform-box: view-box;
+  transform-origin: center;
+}
+
+.orbital-arm-outer {
+  animation: orbital-spin 6.5s linear infinite;
+}
+
+.orbital-arm-inner {
+  animation: orbital-spin 4.2s linear infinite reverse;
+}
+
+.orbital-arc {
+  stroke: var(--cyan);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 68 271.29;
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.8));
+}
+
+.orbital-arc-inner {
+  stroke-width: 1.5;
+  stroke-dasharray: 34 167.06;
+  opacity: 0.8;
+}
+
+.orbital-sat {
+  fill: #fde68a;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.95));
+}
+
+.orbital-sat-inner {
+  fill: var(--cyan);
+}
+
+.orbital-core-glow {
+  position: absolute;
+  z-index: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(251, 191, 36, 0.5) 0%,
+    rgba(251, 191, 36, 0.16) 45%,
+    transparent 72%
+  );
+  pointer-events: none;
+  animation: orbital-think 2.6s ease-in-out infinite;
+}
+
+.orbital-core {
+  position: absolute;
+  z-index: 2;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 34% 30%,
+    #fff7d6 0%,
+    #fde68a 22%,
+    var(--cyan) 52%,
+    #b45309 100%
+  );
+  box-shadow:
+    0 0 12px rgba(251, 191, 36, 0.95),
+    0 0 32px rgba(251, 191, 36, 0.45);
+  animation: orbital-core-pulse 2.1s ease-in-out infinite;
+}
+
+.orbital-core::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 50%;
+  animation: orbital-ripple 2.4s ease-out infinite;
+}
+
+/* ---- Body: telemetry, scan bar, label ----------------------------------- */
+
+.orbital-body {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1 1 auto;
+  gap: 9px;
+  min-width: 0;
+}
+
+.orbital-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.orbital-kicker {
+  color: rgba(251, 191, 36, 0.72);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.orbital-ticks {
+  width: 64px;
+  height: 8px;
+  flex: 0 0 auto;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(251, 191, 36, 0.55) 0 2px,
+    transparent 2px 8px
+  );
+  background-size: 8px 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+  animation: orbital-ticks 1.2s steps(4) infinite;
+}
+
+.orbital-track {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.orbital-progress {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(251, 191, 36, 0.55) 20%,
+    #fbbf24 55%,
+    #fef3c7 80%,
+    transparent
+  );
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+  animation: orbital-progress 1.9s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.orbital-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 80%
+  );
+  background-size: 200% 100%;
+  pointer-events: none;
+  animation: orbital-shimmer 1.6s linear infinite;
+}
+
+.orbital-label {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+.orbital-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+/* ---- Keyframes ---------------------------------------------------------- */
+
+@keyframes orbital-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbital-think {
+  0%,
+  100% {
+    transform: scale(0.82);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes orbital-core-pulse {
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes orbital-ripple {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2.3);
+    opacity: 0;
+  }
+}
+
+@keyframes orbital-progress {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(340%);
+  }
+}
+
+@keyframes orbital-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes orbital-ticks {
+  0% {
+    background-position-x: 0;
+  }
+  100% {
+    background-position-x: 8px;
+  }
+}
+
+@keyframes orbital-scan {
+  0% {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(240%);
+    opacity: 0;
+  }
+}
+
+@keyframes orbital-live-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.8);
+    opacity: 0.45;
+  }
+}
+
+@keyframes orbital-aurora {
+  0% {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(1.8%, 1.5%, 0) scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes orbital-loader-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* ---- Responsive --------------------------------------------------------- */
+
+@media (max-width: 480px) {
+  .stage-loading.orbital-loader {
+    gap: 12px;
+    width: min(320px, calc(100% - 20px));
+    padding: 13px 14px;
+  }
+
+  .orbital-visual {
+    width: 84px;
+    height: 84px;
+  }
+
+  .orbital-kicker {
+    font-size: 8px;
+    letter-spacing: 0.12em;
+  }
+
+  .orbital-ticks {
+    width: 40px;
+  }
+
+  .orbital-label {
+    font-size: 12px;
+  }
+
+  .orbital-foot {
+    gap: 4px 7px;
+    font-size: 8px;
+  }
+}
+
+/* ---- Reduced motion: static composition, no spin or pulse --------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-loading.orbital-loader,
+  .stage-loading.orbital-loader::after,
+  .orbital-visual::before,
+  .orbital-arm,
+  .orbital-ring-dashed,
+  .orbital-core,
+  .orbital-core-glow,
+  .orbital-core::after,
+  .orbital-progress,
+  .orbital-track::after,
+  .orbital-ticks,
+  .rail-brand::before,
+  .rail-brand::after,
+  .stage-hint::before,
+  .app-shell::before {
+    animation: none !important;
+  }
+
+  .stage-loading.orbital-loader {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+
+  .stage-loading.orbital-loader::after,
+  .orbital-core::after {
+    display: none;
+  }
+
+  .orbital-progress {
+    left: 29%;
+    transform: none;
+  }
+
+  .orbital-track::after {
+    display: none;
+  }
+
+  .app-shell::before {
+    transform: none;
+    opacity: 0.85;
+    will-change: auto;
+  }
+}

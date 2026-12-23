@@ -72,12 +72,14 @@ import {
 } from "./ExplorerDrawer";
 import {
   ExplorerLegend,
-  ExplorerSearch,
+  SearchDrawer,
   ExplorerTools,
   ShortcutsOverlay
 } from "./ExplorerChrome";
 import { ExplorerRail } from "./ExplorerRail";
+import { OrbitalLoader } from "./OrbitalLoader";
 import { ExplorerTopBar } from "./ExplorerTopBar";
+import { useInterfaceEffects } from "@/hooks/useInterfaceEffects";
 import { TimeTimeline } from "./ExplorerTimeline";
 import { StatusPanel, WatchlistPanel } from "./ExplorerPanels";
 import { SkyStage } from "./SkyView";
@@ -91,7 +93,6 @@ import { useMedianEpoch, usePlaybackClock } from "@/hooks/usePlaybackClock";
 import { usePropagationWorker } from "@/hooks/usePropagationWorker";
 import {
   useSceneCounts,
-  useSearchResults,
   useSelectedTelemetry,
   useSelectionSync,
   useWatchlistObjects
@@ -105,6 +106,7 @@ import type { TonightRow } from "./TonightPanel";
 const QUICK_PICK_NORADS = ["25544", "48274", "20580", "43013", "26407", "41866"];
 
 export default function ExplorerShell() {
+  useInterfaceEffects();
   // "zh" is the SSR/hydration snapshot; the browser language is only used as a
   // client-side fallback once running, and a stored choice always wins.
   const [locale, setLocale] = usePersistentState<Locale>(LOCALE_KEY, "zh", initialLocale());
@@ -312,7 +314,6 @@ export default function ExplorerShell() {
 
   // Only these numbers reach React; the 16k pass lives in the store.
   const counts = useSceneCounts(store);
-  const searchResults = useSearchResults(store, query);
 
   const selectedRecord = useMemo(
     () => (selectedId ? recordByNorad.get(selectedId) ?? null : null),
@@ -814,11 +815,11 @@ export default function ExplorerShell() {
           ) : null}
 
           {activeDrawer === "search" ? (
-            <ExplorerSearch
+            <SearchDrawer
               t={t}
               query={query}
               onQueryChange={setQuery}
-              results={searchResults}
+              store={store}
               onSelect={handleSelectAndFocus}
               quickPicks={searchQuickPicks}
             />
@@ -1033,12 +1034,7 @@ export default function ExplorerShell() {
           groups={legendGroups}
         />
 
-        {showInitialLoading ? (
-          <div className="stage-loading" role="status" aria-live="polite">
-            <span className="stage-spinner" aria-hidden />
-            <span>{t.loadingObjects}</span>
-          </div>
-        ) : null}
+        {showInitialLoading ? <OrbitalLoader label={t.loadingObjects} /> : null}
 
         {showEmptyState ? (
           <div className="stage-empty">

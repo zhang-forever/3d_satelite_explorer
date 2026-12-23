@@ -39,6 +39,21 @@ const results = [
 afterEach(cleanup);
 
 describe("search keyboard navigation", () => {
+  it("leaves candidate navigation and confirmation to the input method", () => {
+    const onSelect = vi.fn();
+    const onQueryChange = vi.fn();
+    render(<ExplorerSearch t={copy.en} query="match" results={results}
+      onSelect={onSelect} onQueryChange={onQueryChange} />);
+    const input = screen.getByLabelText(copy.en.searchPlaceholder);
+    for (const key of ["ArrowDown", "Enter", "Escape"]) {
+      expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onQueryChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("10001");
+  });
+
   it("moves the highlight with arrow keys and selects the active row on Enter", () => {
     const onSelect = vi.fn();
     const onQueryChange = vi.fn();
@@ -82,6 +97,7 @@ describe("search keyboard navigation", () => {
     expect(onQueryChange).toHaveBeenCalledWith("");
     onQueryChange.mockClear();
     fireEvent.click(screen.getByRole("button", { name: copy.en.clearSearch }));
+    expect(input).toHaveFocus();
     expect(onQueryChange).toHaveBeenCalledWith("");
   });
 
@@ -208,7 +224,9 @@ describe("ranked search", () => {
     const store = loadedStore();
     const designator = store.getSearchResults(10, "1998-067").map((object) => object.noradId);
     expect(designator).toEqual(["25544", "25545"]);
-    expect(store.getSearchResults(2, "iss")).toHaveLength(2);
+    expect(store.getSearchResults(2, "iss").map((hit) => hit.name)).toEqual([
+      "ISS (ZARYA)", "PROJECT ISS RELAY"
+    ]);
     expect(store.getSearchResults(10, "  ")).toEqual([]);
   });
 

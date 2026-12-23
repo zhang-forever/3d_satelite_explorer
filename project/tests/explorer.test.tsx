@@ -7,7 +7,7 @@ import { useCatalogLoader } from "@/hooks/useCatalogLoader";
 import { CATALOGS } from "@/lib/catalogs";
 import { AVAILABLE_CATALOGS } from "@/lib/dataAccess";
 import type { OmmRecord, RendezvousScanHit } from "@/lib/orbit";
-import type { SceneStore } from "@/lib/sceneStore";
+import { SceneStore } from "@/lib/sceneStore";
 
 vi.mock("@/components/GlobeScene", () => ({
   // The real globe packs from the store; the stub subscribes to it the same way
@@ -196,10 +196,19 @@ describe("explorer loading and worker recovery", () => {
   });
 
   it("preserves selection when only a search filter hides it", async () => {
+    const scan = vi.spyOn(SceneStore.prototype, "getSearchResults");
     await loadTwoCatalogs();
     ensureDrawer("Search");
     fireEvent.change(document.querySelector(".search-box input")!, { target: { value: "SECOND" } });
     expect(screen.getByTestId("globe-stub")).toHaveAttribute("data-ids", "99999");
+    expect(scan).toHaveBeenCalled();
+    scan.mockClear();
+    ensureDrawer("Catalogs");
+    expect(scan).not.toHaveBeenCalled();
+    expect(screen.getByTestId("globe-stub")).toHaveAttribute("data-ids", "99999");
+    ensureDrawer("Search");
+    expect(scan).toHaveBeenCalled();
+    expect(document.querySelector(".search-box input")).toHaveValue("SECOND");
     expect(screen.getByTestId("globe-stub")).toHaveAttribute("data-selected", "25544");
   });
 

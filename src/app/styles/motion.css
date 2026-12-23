@@ -1,0 +1,164 @@
+/* Motion micro-interactions: click ripple, pointer spotlight, 3D tilt and
+   sheen. Driven by src/hooks/useInterfaceEffects.ts (CSS vars --mx/--my and
+   --tilt-x/--tilt-y) and AnimatedNumber. */
+
+.animated-number {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- click ripple ------------------------------------------------------- */
+
+.ui-ripple {
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(251, 191, 36, 0.34) 0%,
+    rgba(251, 191, 36, 0.12) 55%,
+    transparent 72%
+  );
+  transform: translate(-50%, -50%) scale(0);
+  animation: ui-ripple 600ms ease-out forwards;
+}
+
+button:has(> .ui-ripple):not(.rail-button) {
+  overflow: hidden;
+}
+
+@keyframes ui-ripple {
+  from {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.9;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+/* ---- pointer spotlight -------------------------------------------------- */
+
+.panel,
+.elements-section,
+.catalog-item,
+.tool-row,
+.search-result,
+.pass-row {
+  position: relative;
+  isolation: isolate;
+}
+
+.topbar,
+.timeline {
+  isolation: isolate;
+}
+
+:is(
+  .panel,
+  .elements-section,
+  .catalog-item,
+  .tool-row,
+  .search-result,
+  .pass-row,
+  .topbar,
+  .timeline
+)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(251, 191, 36, 0.14),
+    transparent 70%
+  );
+  transition: opacity 0.25s ease;
+}
+
+:is(
+  .panel,
+  .elements-section,
+  .catalog-item,
+  .tool-row,
+  .search-result,
+  .pass-row,
+  .topbar,
+  .timeline
+):hover::after {
+  opacity: 1;
+}
+
+/* ---- sheen sweep (catalog / toolbar / search rows) ----------------------- */
+
+.catalog-item,
+.tool-row,
+.search-result {
+  overflow: hidden;
+}
+
+:is(.catalog-item, .tool-row, .search-result)::after {
+  background:
+    radial-gradient(
+      240px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(251, 191, 36, 0.14),
+      transparent 70%
+    ),
+    linear-gradient(
+      110deg,
+      transparent 42%,
+      rgba(251, 191, 36, 0.12) 50%,
+      transparent 58%
+    );
+  background-size: 100% 100%, 200% 100%;
+  background-position: 0 0, 140% 0;
+  background-repeat: no-repeat;
+  transition:
+    opacity 0.25s ease,
+    background-position 0.6s ease;
+}
+
+:is(.catalog-item, .tool-row, .search-result):hover::after {
+  background-position: 0 0, -40% 0;
+}
+
+/* ---- 3D tilt ------------------------------------------------------------ */
+
+:is(.catalog-item, .search-result, .tool-row, .pass-row),
+:is(.catalog-item, .search-result, .tool-row, .pass-row):hover {
+  transform: perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition:
+    transform 0.18s ease,
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+/* Touch browsers can retain :hover after a tap. Match the JS pointer gate
+   and avoid compositing idle cards when tilt is unavailable. */
+
+@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse), (pointer: none) {
+  .ui-ripple,
+  :is(
+      .panel,
+      .elements-section,
+      .catalog-item,
+      .tool-row,
+      .search-result,
+      .pass-row,
+      .topbar,
+      .timeline
+    )::after {
+    display: none;
+    content: none;
+  }
+
+  :is(.catalog-item, .search-result, .tool-row, .pass-row) {
+    transform: none !important;
+    transition: none !important;
+  }
+}

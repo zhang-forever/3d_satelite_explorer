@@ -80,6 +80,11 @@
 - Shareable URL state (selection, time, speed, filters, observer, loaded catalogs, colour mode) and a session screenshot button.
 - Collapsible side rails and panels.
 
+**🎨 UI & Motion**
+- **Premium black / amber finish** — frosted glass surfaces, conic gradient border accents on active and toggled controls, premium tabs and segmented controls, refined buttons and inputs, visible focus rings, amber text selection, and higher-contrast secondary text.
+- **Interface micro-interactions** — click ripple on buttons, pointer-follow spotlight on panels and rows, ±5° 3D tilt with a hover sheen on cards, pass rows and search results, animated top-bar indexed/visible counters, an orbital-ring "thinking" loader for first load, an animated rail brand orbit, an ambient aurora behind the shell, a live dot on the stage hint, and colour-coded class dots on search results.
+- **Accessible and dependency-free** — all effects are implemented locally as CSS plus a small hook; no React Bits, Aceternity UI, Motion Primitives, Cult UI or Animate UI packages are installed. Pointer effects are disabled on touch/coarse pointers and everything honours `prefers-reduced-motion`. Inspired by React Bits, Aceternity UI, Motion Primitives, Cult UI, Animate UI and libraries.dev.
+
 ### ⚡ Performance
 
 The scene updates once per second with the full ~20k-object catalog on screen. The hot paths minimize per-object allocation and keep expensive work off the UI thread:
@@ -126,6 +131,10 @@ The scene updates once per second with the full ~20k-object catalog on screen. T
   computed without per-object hex parsing, identity-seeded instance matrices
   written as three floats, O(1) GPU hit-testing, no `preserveDrawingBuffer`,
   and instance buffers that start small and grow.
+- **Search and motion.** Closing search stops the result scan and keeps the
+  globe filter. Input methods retain their candidate selection keys. Pointer
+  movement over the globe skips UI animation frames. Touch input and reduced
+  motion disable the ripple, tilt and spotlight.
 
 ### Tech Stack
 
@@ -196,7 +205,7 @@ ipconfig
 | `npm run dev -- -H 0.0.0.0` | Dev server accessible on LAN |
 | `npm run build` | Production build (`next build --webpack`) |
 | `npm start` | Serve the production build |
-| `npm run start:standalone` | Serve the portable production package with bundled assets |
+| `npm run start:standalone` | Serve the portable package using the same `NEXT_PUBLIC_DATA_MODE` as the build |
 | `npm run typecheck` | Run TypeScript checks |
 | `npm run lint` | Run ESLint |
 | `npm test` | Run the Vitest suite once |
@@ -223,11 +232,14 @@ src/
     globals.css           # entry stylesheet; imports src/app/styles/*
     icon.svg              # favicon
     styles/               # base.css, panels.css, stage.css, features.css,
-                          # redesign.css (black/amber mission-control visual layer)
-  components/             # 17 components: shell, drawers, panels, analysis
+                          # redesign.css (black/amber mission-control visual layer),
+                          # premium.css (glass surfaces, conic borders, controls),
+                          # motion.css (ripple, spotlight, tilt, sheen),
+                          # loader.css (orbital loader, aurora, brand orbit)
+  components/             # 19 components: shell, drawers, panels, analysis
                           # pages, Tonight planner, timeline, sky dome, observer
                           # fields, TLE/OMM import, polar sky plot, PWA register,
-                          # error boundary
+                          # error boundary, OrbitalLoader, AnimatedNumber
     GlobeScene.tsx        # Three.js canvas and render loop
     ObserverFields.tsx    # city presets + lat/lon + geolocation controls
     SkyView.tsx           # all-sky dome ("Sky now" tab + stage overlay)
@@ -235,10 +247,10 @@ src/
                           # GlobeCards, instancing, modelAssets (lazy GLB),
                           # modelParts, models, overlays, picking, runtime,
                           # storePack (store → GPU)
-  hooks/                  # 12 hooks: catalog loader, enrichment, filters,
-                          # shortcuts, orbit analysis, pass alerts, persistence,
-                          # playback clock, propagation worker, scene store,
-                          # URL state, watchlist pass planner
+  hooks/                  # 13 hooks: catalog loader, enrichment, filters,
+                          # shortcuts, interface effects, orbit analysis, pass
+                          # alerts, persistence, playback clock, propagation
+                          # worker, scene store, URL state, watchlist pass planner
   lib/                    # 27 modules: orbit-{types,elements,propagate,analyze},
                           # motion, sceneStore, tle, catalogs, celestrakCache,
                           # dataAccess, passes, propagationWorker, i18n,
@@ -252,9 +264,10 @@ src/
 project/                  # repository support files (not shipped)
   config/                 # eslint and vitest configuration
   docs/                   # guides, release records, README screenshot,
-                          # feature-survey.md (peer survey + gap analysis)
+                          # feature-survey.md (peer survey + gap analysis),
+                          # ui-polish.md (premium UI & motion notes)
   scripts/                # build / data / runtime scripts
-  tests/                  # 33 Vitest suites + setup.ts
+  tests/                  # 34 Vitest suites + setup.ts (incl. motion-effects.test.tsx)
 public/                   # Earth textures (WebP), models/ (GLBs + NOTICE.md),
                           # draco/ (lazy decoder), icons/ + sw.js (PWA),
                           # data/ (snapshots ignored; SATCAT + transmitter JSONs)
@@ -341,6 +354,11 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 - 可分享 URL 状态（选中目标、时间、倍速、筛选、观测点、已加载分组、着色方式）与截图按钮。
 - 可折叠的侧栏与面板。
 
+**🎨 界面与动效**
+- **黑金高级视觉**：磨砂玻璃面板、激活/开关控件上的锥形渐变描边、高级页签与分段控件、精修按钮与输入框、清晰可见的焦点环、琥珀色文字选区，以及对比度更高的次要文字。
+- **界面微交互**：按钮点击涟漪、面板与行的指针跟随聚光、卡片/过境行/搜索结果上的 ±5° 3D 倾斜与悬停高光、顶栏索引/可见数量的平滑数字动画、首屏轨道环"思考中"加载卡片、侧栏品牌环绕动画、外壳背后的流动极光、舞台提示上的实时圆点，以及搜索结果按类型着色的圆点。
+- **无障碍、零新增依赖**：所有效果均由本地 CSS 与一个小型 hook 实现，未安装 React Bits、Aceternity UI、Motion Primitives、Cult UI 或 Animate UI 任何包；指针效果在触屏/粗指针设备上关闭，所有动画均遵循 `prefers-reduced-motion`。灵感来源：React Bits、Aceternity UI、Motion Primitives、Cult UI、Animate UI 与 libraries.dev。
+
 ### ⚡ 性能优化
 
 场景每秒更新一次，屏幕上同时显示完整的约 2 万物体的已加载目录。热路径尽量减少逐对象分配，并把昂贵计算移出主线程：
@@ -362,6 +380,7 @@ Orbital data is provided by **[CelesTrak](https://celestrak.org/)** (Dr. T.S. Ke
 - **按缩放层次绘制。** 相机距离超过约 3.6 个地球半径时不绘制 2 万个实例网格（由辉光层承担显示），拉近时平滑淡入；细节点尺寸设上限，贴近观察也不会糊成一片。
 - **密集场景可读性。** 叠加辉光亮度与点大小随绘制数量和相机距离自适应，2 万物体的壳层保持为细腻的星点而不是盖住地球的光斑。
 - **更省的逐帧开销。** 缓存 `Intl` 格式化器、在线性空间用数值 RGB 计算颜色（不再逐对象解析十六进制字符串）、实例矩阵一次性写入单位阵后只更新三个浮点、O(1) GPU 拾取、去掉 `preserveDrawingBuffer`、实例缓冲按需扩容。
+- **搜索与动效。** 关闭搜索面板后停止扫描结果，保留地球上的筛选条件。输入法选词时，方向键和回车交给输入法处理。指针在地球画布上移动时跳过界面动效，触屏和减少动效模式下关闭涟漪、倾斜与聚光。
 
 ### 技术栈
 
@@ -431,7 +450,7 @@ ipconfig
 | `npm run dev -- -H 0.0.0.0` | 开发服务器局域网可访问 |
 | `npm run build` | 生产构建（`next build --webpack`） |
 | `npm start` | 运行生产构建 |
-| `npm run start:standalone` | 运行包含页面资源的独立生产包 |
+| `npm run start:standalone` | 运行独立生产包，`NEXT_PUBLIC_DATA_MODE` 保持与构建时一致 |
 | `npm run typecheck` | 运行 TypeScript 检查 |
 | `npm run lint` | 运行 ESLint |
 | `npm test` | 运行一次 Vitest 测试 |
@@ -458,10 +477,13 @@ src/
     globals.css           # 样式入口，引入 src/app/styles/*
     icon.svg              # 站点图标
     styles/               # base.css、panels.css、stage.css、features.css、
-                          # redesign.css（黑/琥珀任务控制台视觉层）
-  components/             # 17 个组件：外壳、抽屉、面板、分析页、今晚亮星
+                          # redesign.css（黑/琥珀任务控制台视觉层）、
+                          # premium.css（玻璃表面、动态描边、控件）、
+                          # motion.css（涟漪、聚光、倾斜、高光）、
+                          # loader.css（轨道加载器、极光、品牌环绕）
+  components/             # 19 个组件：外壳、抽屉、面板、分析页、今晚亮星
                           # 过境、时间轴、天空穹顶、观测点输入、TLE/OMM 导入、
-                          # 天空图、PWA 注册等
+                          # 天空图、PWA 注册、错误边界、OrbitalLoader、AnimatedNumber
     GlobeScene.tsx        # Three.js 画布与渲染循环
     ObserverFields.tsx    # 城市预设 + 经纬度 + 定位控件
     SkyView.tsx           # 全天穹顶（「头顶天空」页签 + 舞台叠加层）
@@ -469,9 +491,9 @@ src/
                           # GlobeCards、instancing、modelAssets（懒加载 GLB）、
                           # modelParts、models、overlays、picking、runtime、
                           # storePack（store → GPU）
-  hooks/                  # 12 个 hook：目录加载、元数据补充、筛选、快捷键、
-                          # 轨道分析、过境提醒、持久化、播放时钟、传播 Worker、
-                          # 场景 store、URL 状态、关注列表过境规划
+  hooks/                  # 13 个 hook：目录加载、元数据补充、筛选、快捷键、
+                          # 界面动效、轨道分析、过境提醒、持久化、播放时钟、
+                          # 传播 Worker、场景 store、URL 状态、关注列表过境规划
   lib/                    # 27 个模块：orbit-{types,elements,propagate,analyze}、
                           # motion、sceneStore、tle、catalogs、celestrakCache、
                           # dataAccess、passes、propagationWorker、i18n、
@@ -485,9 +507,10 @@ src/
 project/                  # 仓库辅助文件（不随应用发布）
   config/                 # eslint 与 vitest 配置
   docs/                   # 指南、发布记录、README 截图、
-                          # feature-survey.md（竞品调研与差距分析）
+                          # feature-survey.md（竞品调研与差距分析）、
+                          # ui-polish.md（高级界面与动效说明）
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 33 个 Vitest 套件 + setup.ts
+  tests/                  # 34 个 Vitest 套件 + setup.ts（含 motion-effects.test.tsx）
 public/                   # 地球贴图（WebP）、models/（GLB + NOTICE.md）、
                           # draco/（懒加载解码器）、icons/ + sw.js（PWA）、
                           # data/（快照已忽略；SATCAT 与发射机 JSON）

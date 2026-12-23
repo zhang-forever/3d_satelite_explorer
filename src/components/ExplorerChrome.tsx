@@ -24,7 +24,9 @@ import {
   Share2
 } from "lucide-react";
 
+import { useSearchResults } from "@/hooks/useSceneStore";
 import { AVAILABLE_CATALOGS, IS_SNAPSHOT_MODE } from "@/lib/dataAccess";
+import type { SceneStore } from "@/lib/sceneStore";
 import type { CollapsiblePanelId } from "@/lib/explorer-types";
 import { LEGEND_CLASSES } from "@/lib/explorer-types";
 import { formatNumber } from "@/lib/explorer-utils";
@@ -139,6 +141,16 @@ type ExplorerSearchProps = {
 
 const SEARCH_RESULT_LIMIT = 40;
 
+// Keep snapshot updates local to the mounted drawer. The globe filter persists
+// independently when the user switches panels.
+export const SearchDrawer = memo(function SearchDrawer({
+  store,
+  ...props
+}: Omit<ExplorerSearchProps, "results"> & { store: SceneStore }) {
+  const results = useSearchResults(store, props.query);
+  return <ExplorerSearch {...props} results={results} />;
+});
+
 /** Search page: filters the globe and lists the matching objects. */
 export function ExplorerSearch({
   t,
@@ -149,6 +161,7 @@ export function ExplorerSearch({
   quickPicks = []
 }: ExplorerSearchProps) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   // A new query starts from its best-ranked hit; arrow keys move from there.
@@ -174,9 +187,14 @@ export function ExplorerSearch({
         <Search size={17} />
         <input
           type="search"
+          ref={inputRef}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              event.stopPropagation();
+              return;
+            }
             if (event.key === "ArrowDown" && results.length > 0) {
               event.preventDefault();
               setActiveIndex((index) => Math.min(Math.max(index, 0) + 1, results.length - 1));
@@ -188,12 +206,13 @@ export function ExplorerSearch({
               chooseActive();
             } else if (event.key === "Escape" && query) {
               event.preventDefault();
+              event.stopPropagation();
               onQueryChange("");
             }
           }}
           placeholder={t.searchPlaceholder}
           aria-label={t.searchPlaceholder}
-          aria-controls="explorer-search-results"
+          aria-controls={query.trim() && results.length ? "explorer-search-results" : undefined}
           autoComplete="off"
           autoFocus
         />
@@ -203,7 +222,10 @@ export function ExplorerSearch({
             type="button"
             aria-label={t.clearSearch}
             title={t.clearSearch}
-            onClick={() => onQueryChange("")}
+            onClick={() => {
+              onQueryChange("");
+              inputRef.current?.focus();
+            }}
           >
             ✕
           </button>
@@ -233,7 +255,17 @@ export function ExplorerSearch({
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => onSelect(object.id)}
                 >
-                  <span className="search-result-name">{object.name}</span>
+                  <span className="search-result-name">
+                    <span
+                      className="search-result-dot"
+                      aria-hidden
+                      style={{
+                        backgroundColor: OBJECT_CLASS_COLORS[object.objectType],
+                        boxShadow: `0 0 8px ${OBJECT_CLASS_COLORS[object.objectType]}`
+                      }}
+                    />
+                    <span className="search-result-label">{object.name}</span>
+                  </span>
                   <span className="search-result-meta">
                     <small className="search-result-type">{t[object.objectType]}</small>
                     <small>{object.noradId}</small>
