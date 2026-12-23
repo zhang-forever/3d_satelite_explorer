@@ -1,0 +1,90 @@
+.lab-launch, .lab-controls, .lab-import, .plot-legend, .orbit-lab header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lab-launch button { flex: 1; min-height: 36px; }
+.hit-actions { flex-wrap: wrap; }
+
+.orbit-lab {
+  width: min(900px, 96vw);
+  max-height: 94dvh;
+  padding: 0 20px 20px;
+  margin: auto;
+  overscroll-behavior: contain;
+  background: #0e1013;
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  box-shadow: 0 22px 80px #000b;
+  line-height: 1.55;
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.orbit-lab::backdrop { background: #020408cf; }
+.orbit-lab header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  justify-content: space-between;
+  background: #0e1013;
+  padding: 14px 0;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.orbit-lab h2 { font-size: 18px; margin: 0; }
+.orbit-lab :is(button,select,a) {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--text);
+  background: #21252b;
+  border: 1px solid var(--line-strong);
+  text-decoration: none;
+  cursor: pointer;
+  font-size: 13px;
+}
+.orbit-lab :is(button:hover,a:hover,[aria-pressed="true"]) {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.orbit-lab button:disabled { opacity: .45; cursor: default; }
+.orbit-lab input { max-width: 100%; accent-color: var(--amber); }
+.orbit-lab input[type="range"] { flex: 1; width: 100%; min-height: 24px; }
+.orbit-lab :is(small, label, p) { font-size: 13px; color: #bcc3cc; margin: 0; }
+.orbit-lab .lab-error { color: #ffa7a7; }
+.lab-view { display: flex; flex-direction: column; gap: 12px; }
+.lab-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(170px,100%),1fr)); gap: 8px; }
+.lab-metrics > div { border-radius: 10px; padding: 10px; background: #181c21; min-width: 0; }
+.lab-metrics :is(strong,small) { display: block; }
+.lab-metrics strong { font: 600 14px/1.6 var(--mono); color: var(--amber); }
+.orbit-plot {
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 40%, #142232, #06090e 78%);
+}
+.orbit-plot svg {
+  width: 100%;
+  height: clamp(240px,40dvh,420px);
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font: 12px var(--mono);
+}
+.orbit-plot svg:active { cursor: grabbing; }
+.plot-tools, .plot-legend { padding: 8px 12px; color: #c2cbd5; font-size: 12px; }
+.plot-tools span { margin-right: auto; }
+.plot-legend { border-top: 1px solid var(--line); gap: 6px 16px; }
+.plot-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+@media (max-width: 600px) {
+  .orbit-lab { padding: 0 10px 12px; }
+  .lab-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .orbit-lab :is(button,select,a) { min-height: 40px; padding: 6px 8px; }
+  .plot-tools span { width: 100%; }
+  .orbit-plot svg { height: 230px; font-size: 18px; }
+}

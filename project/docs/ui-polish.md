@@ -48,6 +48,7 @@ point; later partials in `src/app/styles/` override earlier ones:
 | 8 | `loader.css` | Orbital loader, rail-brand orbit, `.app-shell::before` aurora, `.stage-hint` live dot |
 | 9 | `mobile.css` | Touch targets, safe areas, short landscape layouts and reduced compositing |
 | 10 | `analysis-detail.css` | Closest-approach RTN table and signed distance bars |
+| 11 | `orbit-lab.css` | Analysis dialogs, trajectory plots, controls and legends |
 
 Ownership rules: `premium.css` is decoration only (no layout, sizing or
 behaviour changes) and never touches `::after` or hover transforms on cards;
@@ -147,7 +148,7 @@ keeps radii; red night mode tints the polish layers.
 ## File map
 | File | Role |
 |---|---|
-| `src/app/globals.css` | Imports the ten partials in cascade order |
+| `src/app/globals.css` | Imports the style partials in cascade order |
 | `src/app/styles/premium.css` | Surfaces, control states, conic borders, tabs, focus ring, typography, selection |
 | `src/app/styles/motion.css` | Ripple, spotlight/sheen, 3D tilt, reduced motion |
 | `src/app/styles/loader.css` | Orbital loader, rail orbit, aurora, stage-hint dot |

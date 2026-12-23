@@ -50,6 +50,7 @@ import { usePersistentState } from "@/hooks/usePersistentState";
 
 import { PanelSection } from "./ExplorerChrome";
 import { PassSkyPlot } from "./PassSkyPlot";
+import { OrbitLab, type LabSelection } from "./OrbitLab";
 import { PlaceSelect } from "./ObserverFields";
 import { SkyNowPanel } from "./SkyView";
 import { TonightPanel, type TonightRow } from "./TonightPanel";
@@ -106,6 +107,7 @@ const SKY_PHASE_KEYS: Record<SkyPhase, keyof Copy> = {
 };
 
 type AnalysisPanelProps = {
+  records?: ReadonlyMap<string, PrimaryCandidate>;
   t: Copy;
   collapsed?: boolean;
   onToggle?: (panelId: CollapsiblePanelId) => void;
@@ -161,6 +163,7 @@ type AnalysisPanelProps = {
 };
 
 export const AnalysisPanel = memo(function AnalysisPanel({
+  records,
   t,
   collapsed = false,
   onToggle,
@@ -219,6 +222,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
     false
   );
   const [expandedPassKey, setExpandedPassKey] = useState<string | null>(null);
+  const [lab, setLab] = useState<LabSelection | null>(null);
   const shownPasses = visibleOnly ? passes.filter((pass) => pass.visible) : passes;
   const observerSite = useMemo(
     () => ({ latitudeDeg: observerLat, longitudeDeg: observerLon }),
@@ -312,6 +316,15 @@ export const AnalysisPanel = memo(function AnalysisPanel({
 
           {analysisTab === "rendezvous" ? (
             <div className="rendezvous-body">
+              <div className="lab-launch">
+                <button type="button" className="mini-button" onClick={() => setLab({mode:"covariance"})}>
+                  {locale === "zh" ? "协方差椭球" : "Covariance"}
+                </button>
+                <button type="button" className="mini-button" onClick={() => setLab({mode:"maneuver"})}>
+                  {locale === "zh" ? "避碰回放" : "Maneuver replay"}
+                </button>
+              </div>
+              {lab && <OrbitLab selection={lab} locale={locale} onClose={() => setLab(null)} />}
               <div className="mini-field">
                 <span>{t.primaryTarget}</span>
                 <strong>{selectedObject?.name ?? t.needSelection}</strong>
@@ -492,6 +505,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                 <ul className="pass-list">
                   {shownHits.map((hit) => {
                     const key = `${hit.groupId}-${hit.noradId}`;
+                    const secondary = records?.get(hit.noradId)?.record;
                     const expanded = expandedHitKey === key;
                     return (
                       <li key={key} className="pass-row hit-row">
@@ -539,8 +553,14 @@ export const AnalysisPanel = memo(function AnalysisPanel({
                                 : `${formatNumber(hit.currentDistanceKm, 0)} km`}
                             </span>
                             {hit.frame ? <EncounterDetails frame={hit.frame} t={t} /> : null}
-                            {onJumpToTca || onToggleCompare ? (
+                            {secondary || onJumpToTca || onToggleCompare ? (
                               <div className="hit-actions">
+                                {secondary && selectedRecord && (
+                                  <button type="button" className="mini-button"
+                                    onClick={() => setLab({mode:"encounter",primary:selectedRecord.record,secondary,hit})}>
+                                    {locale === "zh" ? "双星三维交会" : "3D encounter"}
+                                  </button>
+                                )}
                                 {onJumpToTca ? (
                                   <button
                                     className="mini-button"

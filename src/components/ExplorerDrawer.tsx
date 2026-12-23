@@ -169,6 +169,7 @@ export function FilterDrawer({ t, filters, visibleCount, indexedCount }: FilterD
 }
 
 type AnalysisDrawerProps = {
+  records: ReadonlyMap<string, PrimaryCandidate>;
   t: Copy;
   scan: RendezvousScanState;
   observer: ObserverLocationState;
@@ -198,6 +199,7 @@ type AnalysisDrawerProps = {
 };
 
 export function AnalysisDrawer({
+  records,
   t,
   scan,
   observer,
@@ -227,6 +229,7 @@ export function AnalysisDrawer({
 }: AnalysisDrawerProps) {
   return (
     <AnalysisPanel
+      records={records}
       t={t}
       compareNoradId={compareNoradId}
       onToggleCompare={onToggleCompare}

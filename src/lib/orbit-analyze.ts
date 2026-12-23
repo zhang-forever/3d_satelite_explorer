@@ -62,7 +62,7 @@ const REFINE_TIME_QUANTUM_MS = 100;
 /** Extra km/s of relative speed allowed for orbital curvature inside a step. */
 const CURVATURE_MARGIN_KM_S = 1.5;
 
-function stateAt(satrec: ReturnType<typeof createSatrec>, at: Date): EciState | null {
+export function stateAt(satrec: ReturnType<typeof createSatrec>, at: Date): EciState | null {
   const result = propagate(satrec, at);
   if (!result || typeof result.position === "boolean" || typeof result.velocity === "boolean") {
     return null;

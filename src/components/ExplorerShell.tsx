@@ -836,6 +836,7 @@ export default function ExplorerShell() {
 
           {activeDrawer === "analysis" ? (
             <AnalysisDrawer
+              records={recordByNorad}
               t={t}
               scan={scan}
               observer={observerState}
