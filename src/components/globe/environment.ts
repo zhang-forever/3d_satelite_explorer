@@ -19,7 +19,7 @@ const EARTH_NIGHT = publicAssetUrl("/textures/earth_night_2048.webp");
 
 const STAR_COUNT = 1800;
 /** Radians per second: one slow drift so clouds move the same at any frame rate. */
-const CLOUD_DRIFT_RAD_PER_SEC = 0.033;
+const CLOUD_DRIFT_RAD_PER_SEC = 0.0018;
 /** Additive gain for the city-lights texture on the night side. */
 const NIGHT_LIGHT_INTENSITY = 1.4;
 
@@ -90,26 +90,31 @@ export const ATMOSPHERE_FRAGMENT = /* glsl */ `
     vec3 rayDir = normalize(vViewPos);
     float along = dot(vCenter, rayDir);
     // Perpendicular distance from this view ray to the planet centre, in Earth
-    // radii: 1.0 is the limb, the glow dies out by 1.34.
+    // radii. During a low chase the eye can be inside the shell. Rays pointing
+    // away from Earth must not see a second halo behind the camera.
+    if (along <= 0.0) discard;
     vec3 limbOffset = rayDir * along - vCenter;
     float perp = length(limbOffset);
     // Outward surface normal on the limb: the vector from the planet centre to
     // the closest approach point. The guard keeps a centre-piercing ray finite.
     vec3 limbNormal = limbOffset / max(perp, 1e-4);
-    float halo = 1.0 - smoothstep(0.99, 1.22, perp);
+    // A narrow, bright lower rim and a fainter diffuse upper layer.
+    float height = max(perp - 1.0, 0.0);
+    float halo = (0.72 * exp2(-height * 70.0) + 0.28 * exp2(-height * 20.0))
+               * (1.0 - smoothstep(0.13, 0.17, height));
 
     vec3 sunView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
     float sunDot = dot(limbNormal, sunView);
     float daylight = smoothstep(-0.22, 0.38, sunDot);
-    float twilight = exp(-pow(sunDot / 0.22, 2.0));
+    float twilight = 1.0 - smoothstep(0.0, 0.19, abs(sunDot));
 
     vec3 night = vec3(0.06, 0.16, 0.38);
     vec3 dusk = vec3(1.0, 0.612, 0.4);
     vec3 color = mix(night, uColor, daylight);
-    color = mix(color, dusk, twilight * 0.18);
+    color = mix(color, dusk, twilight * 0.72);
 
     // Night limb keeps ~12% of the rim so the planet still has an edge.
-    float alpha = halo * halo * uIntensity * mix(0.12, 1.0, daylight);
+    float alpha = halo * uIntensity * mix(0.12, 1.0, daylight);
     gl_FragColor = vec4(color, alpha);
     #include <colorspace_fragment>
   }
@@ -227,12 +232,24 @@ varying vec3 vNightWorldNormal;`
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-// City lights fade in across the terminator: 0 on the day side, full at night.
+// Approximate the increasing atmospheric path length towards the horizon.
+// Use the geometric normal so terrain texture cannot move the sunset band.
+vec3 surfaceDir = normalize(vNightWorldNormal);
+float sunHeight = dot(surfaceDir, uSunDir);
+float grazing = 1.0 - clamp(dot(mat3(viewMatrix) * surfaceDir, normalize(vViewPosition)), 0.0, 1.0);
+float limb = grazing * grazing;
+limb *= limb;
+float daylight = smoothstep(-0.18, 0.24, sunHeight);
+float dusk = 1.0 - smoothstep(0.0, 0.16, abs(sunHeight));
+vec3 haze = mix(vec3(0.002, 0.006, 0.022), vec3(0.065, 0.26, 0.56), daylight);
+totalEmissiveRadiance += mix(haze, vec3(0.32, 0.11, 0.045), dusk) * limb;
+totalEmissiveRadiance += vec3(0.022, 0.006, 0.001) * dusk;
+
 // vMapUv only exists with USE_MAP, i.e. once the albedo texture has loaded.
 #ifdef USE_MAP
   if (uHasNightMap > 0.5) {
-    float nightWeight = 1.0 - smoothstep(-0.15, 0.1, dot(normalize(vNightWorldNormal), normalize(uSunDir)));
-    totalEmissiveRadiance += texture2D(uNightMap, vMapUv).rgb * nightWeight * ${NIGHT_LIGHT_INTENSITY.toFixed(2)};
+    float nightWeight = 1.0 - smoothstep(-0.15, 0.1, sunHeight);
+    totalEmissiveRadiance += texture2D(uNightMap, vMapUv).rgb * nightWeight * (1.0 - 0.7 * limb) * ${NIGHT_LIGHT_INTENSITY.toFixed(2)};
   }
 #endif`
       );
@@ -240,6 +257,7 @@ varying vec3 vNightWorldNormal;`
   loadTexture(EARTH_COLOR, (t) => {
     t.colorSpace = THREE.SRGBColorSpace;
     earthMat.map = t;
+    if (nightUniforms.uHasNightMap.value) earthMat.emissiveIntensity = 0;
     earthMat.needsUpdate = true;
   });
   loadTexture(EARTH_NORMAL, (t) => {
@@ -255,8 +273,8 @@ varying vec3 vNightWorldNormal;`
     t.colorSpace = THREE.SRGBColorSpace;
     nightUniforms.uNightMap.value = t;
     nightUniforms.uHasNightMap.value = 1;
-    // The cool-blue emissive wash is only a fallback until the map arrives.
-    earthMat.emissiveIntensity = 0;
+    // The night sampler depends on the day texture's UVs.
+    if (earthMat.map) earthMat.emissiveIntensity = 0;
   });
 
   // The Earth stays fixed in the Earth-fixed frame: no rotation is ever applied.
@@ -266,8 +284,8 @@ varying vec3 vNightWorldNormal;`
   const atmosphereMat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color("#56b4ff") },
-      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-      uIntensity: { value: 0.45 }
+      uSunDir: nightUniforms.uSunDir,
+      uIntensity: { value: 0.78 }
     },
     vertexShader: ATMOSPHERE_VERTEX,
     fragmentShader: ATMOSPHERE_FRAGMENT,
@@ -276,10 +294,11 @@ varying vec3 vNightWorldNormal;`
     side: THREE.BackSide,
     depthWrite: false
   });
-  const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.5, 64, 64), atmosphereMat);
+  const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.18, 64, 64), atmosphereMat);
 
   const cloudMat = new THREE.MeshPhongMaterial({
     map: null,
+    specular: 0x000000,
     transparent: true,
     opacity: 0.55,
     blending: THREE.AdditiveBlending,
@@ -287,10 +306,12 @@ varying vec3 vNightWorldNormal;`
     depthWrite: false
   });
   const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1.012, 96, 96), cloudMat);
+  cloudMesh.visible = false;
   loadTexture(EARTH_CLOUDS, (t) => {
     t.colorSpace = THREE.SRGBColorSpace;
     cloudMat.map = t;
     cloudMat.needsUpdate = true;
+    cloudMesh.visible = true;
   });
 
   const { points: stars, geometry: starsGeo, material: starsMat } = createStars();
@@ -301,10 +322,9 @@ varying vec3 vNightWorldNormal;`
   const sunLight = new THREE.DirectionalLight("#fff4e0", 4.2);
 
   const updateSun = (sunDir: Vector3) => {
-    const direction = atmosphereMat.uniforms.uSunDir.value as THREE.Vector3;
+    const direction = nightUniforms.uSunDir.value;
     direction.set(sunDir.x, sunDir.y, sunDir.z).normalize();
-    nightUniforms.uSunDir.value.set(sunDir.x, sunDir.y, sunDir.z).normalize();
-    sunLight.position.set(sunDir.x, sunDir.y, sunDir.z).multiplyScalar(8);
+    sunLight.position.copy(direction).multiplyScalar(8);
   };
   updateSun(sunDirectionScene(sceneTime));
 

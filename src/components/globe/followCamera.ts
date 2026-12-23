@@ -229,7 +229,8 @@ export function startFollow(
 
   view.followLight.visible = true;
   view.controls.minDistance = 0.05;
-  view.controls.maxDistance = Math.max(0.6, distance * 3);
+  // OrbitControls clamps after every step, including the very first frame.
+  view.controls.maxDistance = Math.max(14, view.camera.position.distanceTo(view.controls.target));
 
   return {
     id: entry.object.id,
@@ -280,6 +281,20 @@ const followForward = new THREE.Vector3();
 const followDesired = new THREE.Vector3();
 const followRight = new THREE.Vector3();
 const followBasis = new THREE.Matrix4();
+const arcFrom = new THREE.Vector3();
+const arcTo = new THREE.Vector3();
+const arcRotation = new THREE.Quaternion();
+const arcStep = new THREE.Quaternion();
+
+/** Interpolate direction and radius separately so long flights never cut through Earth. */
+export function flyAroundEarth(out: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, t: number) {
+  const radius = THREE.MathUtils.lerp(from.length(), to.length(), t);
+  arcFrom.copy(from).normalize();
+  arcTo.copy(to).normalize();
+  arcRotation.setFromUnitVectors(arcFrom, arcTo);
+  arcStep.identity().slerp(arcRotation, t);
+  return out.copy(arcFrom).applyQuaternion(arcStep).multiplyScalar(radius);
+}
 
 export type StepFollowOptions = {
   now: number;
@@ -339,11 +354,15 @@ export function stepFollowCamera(
   followRight.crossVectors(followRadial, followForward).normalize();
 
   if (state.start > 0) {
-    const t = Math.min(1, (options.now - state.start) / state.duration);
+    const t = THREE.MathUtils.clamp((options.now - state.start) / state.duration, 0, 1);
     const eased = 1 - Math.pow(1 - t, 3);
-    camera.position.lerpVectors(state.from, state.to, eased);
+    state.to.copy(state.smooth)
+      .addScaledVector(followRight, state.local.x)
+      .addScaledVector(followRadial, state.local.y)
+      .addScaledVector(followForward, state.local.z);
+    flyAroundEarth(camera.position, state.from, state.to, eased);
     controls.target.lerpVectors(state.targetFrom, state.smooth, eased);
-    camera.up.lerpVectors(state.upFrom, followRadial, eased).normalize();
+    flyAroundEarth(camera.up, state.upFrom, followRadial, eased);
     if (t >= 1) {
       state.start = 0;
       state.chase = true;
@@ -386,6 +405,7 @@ export function stepFollowCamera(
   // Orient the body: +Y is the local zenith, +Z the direction of travel.
   followBasis.makeBasis(followRight, followRadial, followForward);
   const modelKey = resolveModelKey(entry.object);
+  if (state.chase) controls.maxDistance = Math.max(0.6, MODEL_VIEW_DISTANCE[modelKey] * 3);
   const model = view.models[modelKey] ?? view.models.payload;
   model.position.copy(state.smooth);
   model.quaternion.setFromRotationMatrix(followBasis);
@@ -394,7 +414,8 @@ export function stepFollowCamera(
 
   // Orbiting the pivot must not sink the camera below the surface.
   const radius = camera.position.length();
-  if (radius < 1.05) camera.position.multiplyScalar(1.05 / radius);
+  if (radius < 1e-9) camera.position.copy(followRadial).multiplyScalar(1.05);
+  else if (radius < 1.05) camera.position.multiplyScalar(1.05 / radius);
   // Sit the fill light up and to one side so the body gets a modelled highlight.
   view.followLight.position
     .copy(camera.position)

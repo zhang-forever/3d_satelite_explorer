@@ -14,7 +14,6 @@ import {
   type InstancedGroups,
   type PlaceObjectsOptions
 } from "./instancing";
-import { syncPickSlots } from "./picking";
 import type { SceneState } from "./runtime";
 
 export type StorePackOptions = Omit<PlaceObjectsOptions, "objects"> & { store: SceneStore };
@@ -50,6 +49,7 @@ export function repaintInstances(
   const { objects, store, colorMode, selectedId } = options;
   current.groups = placeObjects({
     objects: store ? store.getVisibleObjects() : objects,
+    pickSlots: current.picking.slots,
     groups: current.groups,
     idToIndex: current.idToIndex,
     glow: current.glow,
@@ -58,5 +58,4 @@ export function repaintInstances(
     selectedId,
     followingId: current.follow?.id ?? null
   });
-  syncPickSlots(current.picking, current.idToIndex);
 }

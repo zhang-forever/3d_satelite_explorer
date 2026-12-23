@@ -12,7 +12,7 @@ import { type MotionParameter } from "@/lib/motion";
 import type { MotionFrame } from "@/lib/explorer-types";
 import type { SceneStore } from "@/lib/sceneStore";
 
-import { createModelAttitudes, motionAt, stepFollowCamera, syncFrameMotion, useMeasuredVelocities, type FollowView } from "./globe/followCamera";
+import { createModelAttitudes, flyAroundEarth, motionAt, stepFollowCamera, syncFrameMotion, useMeasuredVelocities, type FollowView } from "./globe/followCamera";
 
 import { approxCircularPeriodMinutes } from "./globe/glow";
 import {
@@ -406,7 +406,7 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
       if (fly) {
         const t = Math.min(1, (now - fly.start) / fly.duration);
         const eased = 1 - Math.pow(1 - t, 3);
-        camera.position.lerpVectors(fly.from, fly.to, eased);
+        flyAroundEarth(camera.position, fly.from, fly.to, eased);
         controls.target.lerpVectors(fly.targetFrom, fly.targetTo, eased);
         if (t >= 1 && current) current.fly = null;
       }
@@ -613,6 +613,7 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
         if (!live) return;
         live.groups = packStoreObjects({
           store,
+          pickSlots: live.picking.slots,
           groups: live.groups,
           idToIndex: live.idToIndex,
           glow: live.glow,
@@ -624,7 +625,6 @@ export default forwardRef<GlobeSceneHandle, GlobeSceneProps>(function GlobeScene
         const motion = store.getMotion();
         live.motionA = motion.a;
         live.motionB = motion.b;
-        syncPickSlots(live.picking, live.idToIndex);
         // The store path does not re-render React, so the overlays that depend
         // on the selected object's numbers are refreshed here instead of in an
         // effect keyed on the (stable) pooled view.

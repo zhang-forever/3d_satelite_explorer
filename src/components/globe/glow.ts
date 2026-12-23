@@ -260,8 +260,8 @@ const GLOW_FRAGMENT = /* glsl */ `
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     // Bright core with a wide soft halo.
-    float halo = smoothstep(0.5, 0.04, d);
-    float core = smoothstep(0.30, 0.0, d);
+    float halo = 1.0 - smoothstep(0.04, 0.5, d);
+    float core = 1.0 - smoothstep(0.0, 0.30, d);
     // A near-white core keeps the dot legible on both black space and the
     // brightly lit day side of the Earth.
     vec3 tint = mix(vColor, vec3(1.0), core * 0.45);
@@ -387,6 +387,27 @@ export function makeRingSprite() {
   return sprite;
 }
 
+// A hidden icon layer can go many snapshots without a GPU upload. Preserve
+// pending edits while bounding both the queue and the number of WebGL calls.
+const MAX_PENDING_RANGES = 8;
+export function queueRows(attribute: THREE.BufferAttribute, first: number, last = first) {
+  const start = first * attribute.itemSize;
+  const count = (last - first + 1) * attribute.itemSize;
+  if (attribute.updateRanges.length >= MAX_PENDING_RANGES) {
+    let min = start;
+    let max = start + count;
+    for (const range of attribute.updateRanges) {
+      min = Math.min(min, range.start);
+      max = Math.max(max, range.start + range.count);
+    }
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(min, max - min);
+  } else {
+    attribute.addUpdateRange(start, count);
+  }
+  attribute.needsUpdate = true;
+}
+
 /** Hidden glow dot for the object whose detailed model is on screen. */
 export function writeGlowColor(glow: GlowLayer, glowIndex: number, color: THREE.Color | null) {
   if (glowIndex < 0) return;
@@ -402,5 +423,5 @@ export function writeGlowColor(glow: GlowLayer, glowIndex: number, color: THREE.
     colors[base + 1] = 0;
     colors[base + 2] = 0;
   }
-  attribute.needsUpdate = true;
+  queueRows(attribute, glowIndex);
 }

@@ -18,6 +18,7 @@ import {
   colorRgbFor,
   ensureGlowCapacity,
   lightLevel,
+  queueRows,
   shadowBlend,
   writeGlowColor,
   type GlowLayer
@@ -28,7 +29,7 @@ export type InstancedIndexEntry = {
   index: number;
   /** Slot in the shared glow buffer, used to hide one dot while following. */
   glowIndex: number;
-  /** Legacy description field; the live pack writes numeric RGB instead. */
+  /** Last discrete hue for modes that can change independently of light. */
   baseColor?: string;
   inShadow: boolean;
   /** Light fraction carried by the last pack, for in-place repaints. */
@@ -351,6 +352,7 @@ export function ensureCapacity(
 
 export type PlaceObjectsOptions = {
   objects: PropagatedObject[];
+  pickSlots?: string[];
   groups: InstancedGroups;
   idToIndex: Map<string, InstancedIndexEntry>;
   glow: GlowLayer;
@@ -364,6 +366,14 @@ const reusableColor = new THREE.Color();
 const selectedColor = new THREE.Color(SELECTED_COLOR);
 const baseRgb = { r: 0, g: 0, b: 0 };
 
+// Every live motion row is rewritten. Replace pending updates instead of
+// uploading the unused capacity left behind after a catalog filter.
+function uploadMotion(attribute: THREE.BufferAttribute, count: number) {
+  if (!count) return;
+  attribute.clearUpdateRanges();
+  queueRows(attribute, 0, count - 1);
+}
+
 /**
  * Fill the instance matrices, motion buffers and glow points for one catalog
  * snapshot. Returns the (possibly regrown) group map: a grown mesh is a new
@@ -376,6 +386,7 @@ const baseRgb = { r: 0, g: 0, b: 0 };
  */
 export function placeObjects({
   objects,
+  pickSlots,
   groups: initialGroups,
   idToIndex,
   glow,
@@ -453,13 +464,10 @@ export function placeObjects({
     velB: Float32Array;
   }>;
 
-  const colorDirty: Record<ObjectClass, boolean> = {
-    payload: false,
-    debris: false,
-    rocket: false,
-    unknown: false
-  };
-  let glowColorDirty = false;
+  const firstColor = { payload: -1, debris: -1, rocket: -1, unknown: -1 };
+  const lastColor = { ...firstColor };
+  let firstGlow = -1;
+  let lastGlow = -1;
 
   // The glow layer mirrors the same list, so it is written here instead of in
   // a second pass over 16k objects.
@@ -520,16 +528,19 @@ export function placeObjects({
     // Reuse the entry when the id survived the previous pass: a 1 Hz pack must
     // not allocate 16k index objects (that churn is what a major GC feeds on).
     let entry = idToIndex.get(obj.id);
+    const hue = colorMode === "altitude" || colorMode === "group"
+      ? colorFor(obj, colorMode)
+      : undefined;
     const needsColor =
       forceColors ||
       !entry ||
       entry.index !== index ||
       entry.glowIndex !== glowIndex ||
       entry.group !== type ||
-      isSelected ||
+      entry.baseColor !== hue ||
       entry.paintedMode !== colorMode ||
       entry.paintedLight !== light ||
-      entry.paintedSelected !== false ||
+      entry.paintedSelected !== isSelected ||
       entry.paintedHidden !== isHidden;
 
     if (needsColor) {
@@ -541,8 +552,10 @@ export function placeObjects({
         reusableColor.setRGB(baseRgb.r * blend, baseRgb.g * blend, baseRgb.b * blend);
         mesh.setColorAt(index, reusableColor);
       }
-      colorDirty[type] = true;
-      glowColorDirty = true;
+      if (firstColor[type] < 0) firstColor[type] = index;
+      lastColor[type] = index;
+      if (firstGlow < 0) firstGlow = glowIndex;
+      lastGlow = glowIndex;
 
       // Glow: brighter than the mesh so objects read at full-globe zoom, and
       // dimmed in eclipse — the same cue the meshes use.
@@ -584,12 +597,14 @@ export function placeObjects({
       entry.object = obj;
     }
     if (needsColor) {
+      entry.baseColor = hue;
       entry.paintedMode = colorMode;
       entry.paintedLight = light;
       entry.paintedSelected = isSelected;
       entry.paintedHidden = isHidden;
     }
     entry.pass = pass;
+    if (pickSlots) pickSlots[glowIndex] = obj.id;
     written += 1;
 
     glowPositions[glowBase] = posA.x;
@@ -615,21 +630,24 @@ export function placeObjects({
     }
   }
 
-  glowPosition.needsUpdate = true;
-  if (glowColorDirty) glowColorAttr.needsUpdate = true;
-  glowVelA.needsUpdate = true;
-  glowPosB.needsUpdate = true;
-  glowVelB.needsUpdate = true;
+  if (pickSlots) pickSlots.length = glowIndex;
+  uploadMotion(glowPosition, glowIndex);
+  if (firstGlow >= 0) queueRows(glowColorAttr, firstGlow, lastGlow);
+  uploadMotion(glowVelA, glowIndex);
+  uploadMotion(glowPosB, glowIndex);
+  uploadMotion(glowVelB, glowIndex);
   glow.points.geometry.setDrawRange(0, glowIndex);
 
   for (const type of OBJECT_CLASSES) {
     const mesh = groups[type];
-    mesh.instanceMatrix.needsUpdate = true;
+    uploadMotion(mesh.instanceMatrix, mesh.count);
     mesh.boundingSphere = null;
-    if (colorDirty[type] && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (firstColor[type] >= 0 && mesh.instanceColor) {
+      queueRows(mesh.instanceColor, firstColor[type], lastColor[type]);
+    }
     for (const name of ["aVelA", "aPosB", "aVelB"]) {
       const attribute = mesh.geometry.getAttribute(name);
-      if (attribute) attribute.needsUpdate = true;
+      if (attribute) uploadMotion(attribute as THREE.BufferAttribute, mesh.count);
     }
   }
 
@@ -652,7 +670,7 @@ export function setInstanceScale(
   array[base] = scale;
   array[base + 5] = scale;
   array[base + 10] = scale;
-  mesh.instanceMatrix.needsUpdate = true;
+  queueRows(mesh.instanceMatrix, entry.index);
 }
 
 /** Give one instance its catalog colour and glow point back after a chase. */
@@ -710,6 +728,7 @@ export function patchSelection({
       reusableColor.set(colorFor(prev.object, colorMode));
       reusableColor.multiplyScalar(shadowBlend(colorMode, light));
       groups[prev.group].setColorAt(prev.index, reusableColor);
+      queueRows(groups[prev.group].instanceColor!, prev.index);
       const hidden = followingId === prev.object.id;
       writeGlowColor(
         glow,
@@ -726,6 +745,7 @@ export function patchSelection({
     const info = idToIndex.get(selectedId);
     if (info) {
       groups[info.group].setColorAt(info.index, selectedColor);
+      queueRows(groups[info.group].instanceColor!, info.index);
       const hidden = followingId === selectedId;
       writeGlowColor(glow, info.glowIndex, hidden ? null : selectedColor);
       info.paintedMode = colorMode;
@@ -733,10 +753,5 @@ export function patchSelection({
       info.paintedSelected = true;
       info.paintedHidden = hidden;
     }
-  }
-
-  for (const type of OBJECT_CLASSES) {
-    const mesh = groups[type];
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 }
