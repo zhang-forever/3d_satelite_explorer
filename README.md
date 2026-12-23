@@ -8,14 +8,38 @@
 
 ### Orbit analysis · 轨道分析
 
+[APF–MPC interactive lab · 直接打开自主避碰实验室](https://zhang-forever.github.io/3d_satelite_explorer/#research)
+
+公开示例使用合成数据。APF 势场显示相遇平面上的距离势和独立的概率项。四组对比只对齐同一星对、同一起点和时窗的共同样点，可选无推力或 `apf_none` 作参考。闭环时间线展示最近 61 周期记录的预测与方案复核距离，未记录的预测留空。可在浏览器中导入自己的文件，科研输出不会随网站发布。
+
 Open **Orbit analysis → Rendezvous**. Expand a scan result and select **3D encounter** to replay 121 synchronized SGP4 samples in the primary's instantaneous RTN frame. Drag or use the arrow keys to rotate the plot. Zoom and switch planes to inspect the miss vector. The centre sample uses the scan TCA, including when the scan minimum lies at a window boundary.
 
 打开 **轨道分析 → 交会计算**。展开扫描结果，点击 **双星三维交会**，可选 TCA 前后 6、60 或 600 秒。每个窗口同步采样 121 次，使用各时刻主目标的 RTN 坐标系。若扫描最小值在窗口边界，回放仍以原扫描时刻为中心。
 
-The two import tools read local JSON and include downloadable synthetic examples. 两个导入工具均在浏览器本地读取 JSON，内置可下载的合成示例。
+All three tools read files in the browser. Covariance and maneuver replay include downloadable synthetic JSON examples. 三个工具均在浏览器本地读取文件。协方差和避碰回放提供可下载的合成 JSON 示例。
 
 - [Covariance · 协方差椭球](project/docs/covariance-view.md) — compare 1σ and 3σ at a fixed scale. 核对源文件、历元、坐标系与单位，在同一比例尺下查看位置误差椭球。
 - [Maneuver replay · 避碰回放](project/docs/maneuver-view.md) — inspect relative tracks, commands, closest approaches and supplied fuel totals. 对比机动前后轨迹、最近距离和输入文件提供的燃料消耗。
+- **Autopilot · MPC experiments / 自主避碰 · MPC 实验** — Open Rendezvous to read a local `mpc_run_report.txt` or compare paired `results.csv` files. 在交会计算中导入原生报告，按计划切换查看预测、方案复核和累计消耗。提前停机复测按工况配对，以全窗独立回放的最近距离 ≥ 5000 m 且最大 Pc ≤ 10⁻⁶ 为达标条件。预测最近距离不能用于还原三维轨迹。
+
+用 Node.js 24 执行 `npm run research:offline -- "<复测目录>"` 可生成单文件离线页面。目录内的 `before/` 与 `after/` 均需包含 `results.csv` 和 `evidence.zip`，压缩包根目录下每份报告以 `<profile>.txt` 命名。脚本核对报告与汇总字段，记录四个输入文件的 SHA-256。生成的 `output/research/<目录名>.html` 含实验数据，仅供本地使用，同名页面再次生成时会更新。
+
+#### 三维避碰 · Independent 3D replay
+
+在项目根目录运行以下 PowerShell 命令。使用原实验的 Python 环境（NumPy、SciPy）与可信的本地科研仓库。将两个路径替换为实际位置。
+
+```powershell
+$solver = 'D:/path/to/autopilot-space'
+$batch = Join-Path $solver 'testdata/results/mpc_feedback_retest_20261223'
+python -B project/scripts/research/export_replay.py $solver $batch output/research/replay.json --all
+if ($LASTEXITCODE -eq 0) { npm run research:offline -- $batch output/research/replay.json }
+```
+
+双击生成的 HTML，或在「自主避碰 · MPC 实验 → 三维避碰」导入本地 `replay.json`（最大 32 MiB）。省略 `--all` 可只生成 180 s 停机与同一对卫星的四种 APF 配置。生成文件内含科研数据，请留在本地。
+
+该导出器针对这批 J2、0.17 N 实验，调用科研仓库 `external_solver_benchmark.py` 的独立回放函数。从同一初态分别传播无推力基线及按停机上限截断的指令，核对全窗距离、最大 Pc、点火时长与 Δv。轨迹为模拟结果，不能当作实测定位或控制器内部的预测序列。时间采用相对起始历元的秒，位置和速度采用 GCRS-like 轴方向、km 和 km/s。黄色箭头将 RTN 推力方向投影到当前视图，长度仅供指示。
+
+地心视图以透明球表示地球。机动偏移以无推力主星为原点，最近接视图以次目标为原点。显示的两个最小距离各自取全窗最小值。滑块按采样点推进，最近接前后 1 秒内每 0.02 秒采样，另保留控制周期、点火与停机边界。
 
 <p align="center">
   <strong>A real-time 3D tracker for 20,000+ satellites, debris, and rocket bodies — live CelesTrak data, rendered in the browser.</strong>

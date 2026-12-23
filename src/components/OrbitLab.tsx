@@ -7,10 +7,11 @@ import type { OmmRecord, RendezvousScanHit } from "@/lib/orbit";
 const Encounter = lazy(() => import("./EncounterView").then(m => ({ default: m.EncounterView })));
 const Covariance = lazy(() => import("./CovarianceView").then(m => ({ default: m.CovarianceView })));
 const Maneuver = lazy(() => import("./ManeuverView").then(m => ({ default: m.ManeuverView })));
+const Research = lazy(() => import("./ResearchView").then(m => ({ default: m.ResearchView })));
 
 export type LabSelection =
   | { mode: "encounter"; primary: OmmRecord; secondary: OmmRecord; hit: RendezvousScanHit }
-  | { mode: "covariance" | "maneuver" };
+  | { mode: "covariance" | "maneuver" | "research" };
 
 type Props = { selection: LabSelection; locale: Locale; onClose: () => void };
 
@@ -18,6 +19,7 @@ export function OrbitLab({ selection, locale, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const zh = locale === "zh";
   const title = {
+    research: zh ? "自主避碰 · MPC 实验" : "Autopilot · MPC experiments",
     encounter: zh ? "双星三维交会" : "3D encounter",
     covariance: zh ? "位置协方差椭球" : "Position covariance",
     maneuver: zh ? "避碰方案回放" : "Maneuver replay"
@@ -39,6 +41,7 @@ export function OrbitLab({ selection, locale, onClose }: Props) {
       <Suspense fallback={<p role="status">{zh ? "正在加载…" : "Loading…"}</p>}>
         {selection.mode === "encounter" ? <Encounter {...selection} locale={locale} />
           : selection.mode === "covariance" ? <Covariance locale={locale} />
+          : selection.mode === "research" ? <Research locale={locale} />
           : <Maneuver locale={locale} />}
       </Suspense>
     </dialog>

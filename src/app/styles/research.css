@@ -1,0 +1,39 @@
+.mpc-gates { display: flex; align-items: center; gap: 3px; margin-top: 4px; overflow: hidden; }
+.mpc-gates small { flex: 0 0 46px; }
+.mpc-gates i { height: 8px; border-radius: 2px; background: #ff9595; flex: 1; }
+.mpc-gates i[data-pass="1"] { background: #57d7d1; }
+.mpc-offline {
+  --amber: #ffd079;
+  --text: #edf3fa;
+  --line: #253343;
+  --line-strong: #3c495b;
+  --mono: Consolas, monospace;
+  font: 14px system-ui, sans-serif;
+  color-scheme: dark;
+  margin: 0;
+  background: radial-gradient(ellipse at top, #192737, #080d13 70%);
+  min-height: 100vh;
+}
+.mpc-offline * { box-sizing: border-box; }
+.mpc-offline .orbit-lab { max-height: none; margin: 2vh auto; width: min(1080px,97vw); padding-bottom: 24px; }
+.mpc-offline .orbit-lab header { padding-block: 20px; }
+.mpc-offline details { margin-top: 22px; color: var(--amber); }
+.mpc-offline summary { cursor: pointer; }
+.mpc-offline .orbit-lab button[aria-pressed=true] { background: #49381d; }
+.lab-table-scroll { overflow: auto; max-height: 42vh; border: 1px solid var(--line); border-radius: 10px; }
+.lab-table-scroll table { border-collapse: collapse; width: 100%; font: 13px/1.6 var(--mono); text-align: left; }
+.lab-table-scroll th { position: sticky; top: 0; background: #1c2631; color: #bcd0df; }
+.lab-table-scroll :is(td,th) { padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.lab-table-scroll tr:has([aria-pressed=true]) { background: #382f21; }
+.mpc-chart { background: #0b141e; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.mpc-chart svg { display: block; width: 100%; font: 14px var(--mono); }
+.mpc-chart input { margin: 0; }
+.mpc-offline .lab-metrics > div { background: #16202a; }
+.mpc-offline .lab-metrics strong { font-size: 17px; }
+.orbit-lab .lab-view select { max-width: 100%; }
+@media (max-width: 600px) {
+  .mpc-chart { padding: 5px; }
+  .mpc-chart svg { font-size: 20px; }
+  .mpc-offline .lab-metrics { grid-template-columns: 1fr; }
+}
+.orbit-lab .mpc-demo { padding: 9px 12px; background: #322715; color: #ffda94; border-left: 3px solid #ffb94d; }

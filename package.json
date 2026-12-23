@@ -6,6 +6,7 @@
     "node": "^20.9.0 || ^22.12.0 || ^24.0.0"
   },
   "scripts": {
+    "research:offline": "node project/scripts/research/offline.mjs",
     "dev": "next dev",
     "build": "next build --webpack",
     "build:static": "node project/scripts/build/build-static.mjs",
@@ -40,9 +41,11 @@
     "@types/three": "^0.184.0",
     "eslint": "^9.39.4",
     "eslint-config-next": "^16.4.6",
+    "fflate": "^0.8.3",
     "jsdom": "^29.1.0",
     "playwright": "^1.59.1",
     "typescript": "^6.0.3",
+    "vite": "^8.3.8",
     "vitest": "^4.1.5"
   }
 }

@@ -11,6 +11,8 @@ type Props = {
   axes: [string, string, string];
   unit: string;
   extentHint?: number;
+  globeRadius?: number;
+  arrow?: { origin: XYZ; direction: XYZ };
   lines?: (Style & { points: XYZ[]; dashed?: boolean })[];
   markers?: (Style & { point: XYZ })[];
   ellipsoids?: Ellipsoid[];
@@ -22,7 +24,7 @@ const axisColors = ["#ffaf73", "#65d9cc", "#8fbaff"];
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
 
 /** Orthographic projection. All axes use one physical scale, including the ellipsoid mesh. */
-export function OrbitPlot({ locale, axes, unit, extentHint = 0, lines = [], markers = [], ellipsoids = [] }: Props) {
+export function OrbitPlot({ locale, axes, unit, extentHint = 0, lines = [], markers = [], ellipsoids = [], globeRadius, arrow }: Props) {
   const zh = locale === "zh";
   const [view, setView] = useState(initial);
   const drag = useRef<{x: number; y: number; id: number} | null>(null);
@@ -97,6 +99,21 @@ export function OrbitPlot({ locale, axes, unit, extentHint = 0, lines = [], mark
           return <line key={j} x1={a} y1={b} x2={x} y2={y}/>;
         })}
       </g>)}
+      {globeRadius && <g>
+        <defs><radialGradient id="mpc-globe" cx=".3" cy=".25" r=".8">
+          <stop stopColor="#29668c"/><stop offset="1" stopColor="#071525"/>
+        </radialGradient></defs>
+        <circle r={globeRadius*scale} fill="url(#mpc-globe)" stroke="#83d9ff" opacity=".8"/>
+        {[-60,-30,0,30,60].map(deg => {
+          const a = deg*Math.PI/180;
+          const r = globeRadius*Math.cos(a);
+          const h = globeRadius*Math.sin(a);
+          return <g key={deg} fill="none" stroke="#c7eeff" opacity=".16">
+            <polyline points={path(Array.from({length:97},(_,i)=>[r*Math.cos(i*Math.PI/48), r*Math.sin(i*Math.PI/48), h]))}/>
+            <polyline points={path(Array.from({length:97},(_,i)=>[r*Math.cos(i*Math.PI/48), h*Math.cos(i*Math.PI/48), globeRadius*Math.sin(i*Math.PI/48)]))}/>
+          </g>;
+        })}
+      </g>}
       {basis.map((v,i) => {
         const [x,y] = project(v,143);
         return <g key={i} fill={axisColors[i]}>
@@ -112,6 +129,14 @@ export function OrbitPlot({ locale, axes, unit, extentHint = 0, lines = [], mark
       {markers.map(m => ({...m,p:project(m.point)})).sort((a,b)=>a.p[2]-b.p[2]).map(({p:[x,y],color,label},i)=>
         <g key={i} fill={color}><circle cx={x} cy={y} r="10" opacity=".2"/>
           <circle cx={x} cy={y} r="5" stroke="#fff"><title>{label}</title></circle></g>)}
+      {arrow && (() => {
+        const [x,y] = project(arrow.origin);
+        const [dx,dy] = project(arrow.direction,42);
+        return <g transform={`translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`} stroke="#ffbc47">
+          <line x2={Math.hypot(dx,dy)} strokeWidth="2"/>
+          <path transform={`translate(${Math.hypot(dx,dy)} 0)`} d="M0 0l-7 -4v8z" fill="#ffbc47"/>
+        </g>;
+      })()}
       <path d="M-258 144v6h54v-6" stroke="#aaa" fill="none"/>
       <text x="-258" y="137" fill="#ddd">{Number((54/scale).toPrecision(3))} {unit}</text>
     </svg>

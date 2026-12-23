@@ -317,6 +317,9 @@ export const AnalysisPanel = memo(function AnalysisPanel({
           {analysisTab === "rendezvous" ? (
             <div className="rendezvous-body">
               <div className="lab-launch">
+                <button type="button" className="mini-button" style={{flexBasis:"100%"}} onClick={() => setLab({mode:"research"})}>
+                  {locale === "zh" ? "自主避碰 · MPC 实验" : "Autopilot · MPC experiments"}
+                </button>
                 <button type="button" className="mini-button" onClick={() => setLab({mode:"covariance"})}>
                   {locale === "zh" ? "协方差椭球" : "Covariance"}
                 </button>

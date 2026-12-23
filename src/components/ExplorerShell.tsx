@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
+import { OrbitLab } from "./OrbitLab";
 
 import GlobeScene, { type GlobeSceneHandle } from "@/components/GlobeScene";
 import type { CatalogDefinition } from "@/lib/catalogs";
@@ -138,6 +139,13 @@ export default function ExplorerShell() {
   );
   const [rightRailCollapsed, setRightRailCollapsed] = usePersistentState(RIGHT_RAIL_KEY, false);
   const [analysisTab, setAnalysisTab] = useState<AnalysisTab>("rendezvous");
+  const [researchOpen, setResearchOpen] = useState(false);
+  useEffect(() => {
+    const sync = () => setResearchOpen(window.location.hash === "#research");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   const [watchlist, setWatchlist] = usePersistentState<string[]>(WATCHLIST_KEY, EMPTY_WATCHLIST);
   const [colorMode, setColorMode] = usePersistentState<ColorMode>(COLOR_MODE_KEY, "group");
   /** A URL-supplied color mode outranks the stored one until the user picks. */
@@ -761,6 +769,10 @@ export default function ExplorerShell() {
       )}
       style={{ position: "relative" }}
     >
+      {researchOpen && <OrbitLab locale={locale} selection={{mode:"research"}} onClose={() => {
+        setResearchOpen(false);
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      }}/>}
       {showShortcuts ? (
         <ShortcutsOverlay t={t} onClose={() => setShowShortcuts(false)} />
       ) : null}
