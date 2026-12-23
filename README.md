@@ -4,7 +4,18 @@
 
 <h1 align="center">🛰️ Orbital Field · 轨道场</h1>
 
-> **Live / 在线访问：** [Orbital Field · 轨道场](https://zhang-forever.github.io/3d_satelite_explorer/) — static GitHub Pages mirror with bundled snapshots for all 18 catalogs, published from the `gh-pages` branch. 由本仓库 `gh-pages` 分支发布的 GitHub Pages 静态镜像，内置全部 18 个目录的快照数据。旧版 Sites 托管记录见 [公开发布记录](project/docs/sites-publication.md)。
+> **Live / 在线访问** [Orbital Field · 轨道场](https://zhang-forever.github.io/3d_satelite_explorer/) — GitHub Actions publishes 18 catalog snapshots from `main`. GitHub Pages 由 `main` 分支构建，内置 18 个目录快照。旧版 Sites 托管记录见 [公开发布记录](project/docs/sites-publication.md)。
+
+### Orbit analysis · 轨道分析
+
+Open **Orbit analysis → Rendezvous**. Expand a scan result and select **3D encounter** to replay 121 synchronized SGP4 samples in the primary's instantaneous RTN frame. Drag or use the arrow keys to rotate the plot. Zoom and switch planes to inspect the miss vector. The centre sample uses the scan TCA, including when the scan minimum lies at a window boundary.
+
+打开 **轨道分析 → 交会计算**。展开扫描结果，点击 **双星三维交会**，可选 TCA 前后 6、60 或 600 秒。每个窗口同步采样 121 次，使用各时刻主目标的 RTN 坐标系。若扫描最小值在窗口边界，回放仍以原扫描时刻为中心。
+
+The two import tools read local JSON and include downloadable synthetic examples. 两个导入工具均在浏览器本地读取 JSON，内置可下载的合成示例。
+
+- [Covariance · 协方差椭球](project/docs/covariance-view.md) — compare 1σ and 3σ at a fixed scale. 核对源文件、历元、坐标系与单位，在同一比例尺下查看位置误差椭球。
+- [Maneuver replay · 避碰回放](project/docs/maneuver-view.md) — inspect relative tracks, commands, closest approaches and supplied fuel totals. 对比机动前后轨迹、最近距离和输入文件提供的燃料消耗。
 
 <p align="center">
   <strong>A real-time 3D tracker for 20,000+ satellites, debris, and rocket bodies — live CelesTrak data, rendered in the browser.</strong>
@@ -270,7 +281,7 @@ project/                  # repository support files (not shipped)
                           # feature-survey.md (peer survey + gap analysis),
                           # ui-polish.md (premium UI & motion notes)
   scripts/                # build / data / runtime scripts
-  tests/                  # 38 Vitest suites + setup.ts (incl. motion-effects.test.tsx)
+  tests/                  # Vitest suites and setup.ts
 public/                   # Earth textures (WebP), models/ (GLBs + NOTICE.md),
                           # draco/ (lazy decoder), icons/ + sw.js (PWA),
                           # data/ (snapshots ignored; SATCAT + transmitter JSONs)
@@ -516,7 +527,7 @@ project/                  # 仓库辅助文件（不随应用发布）
                           # feature-survey.md（竞品调研与差距分析）、
                           # ui-polish.md（高级界面与动效说明）
   scripts/                # 构建 / 数据 / 运行时脚本
-  tests/                  # 38 个 Vitest 套件 + setup.ts（含 motion-effects.test.tsx）
+  tests/                  # Vitest 测试套件与 setup.ts
 public/                   # 地球贴图（WebP）、models/（GLB + NOTICE.md）、
                           # draco/（懒加载解码器）、icons/ + sw.js（PWA）、
                           # data/（快照已忽略；SATCAT 与发射机 JSON）

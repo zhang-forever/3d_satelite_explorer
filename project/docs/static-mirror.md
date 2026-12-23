@@ -2,19 +2,15 @@
 
 此构建模式面向无法访问 `chatgpt.site` 的访客，生成可独立托管的静态文件。页面、贴图、浏览器计算 Worker 和轨道快照都由静态托管提供，访客不需要请求原站的数据接口。构建成功不代表已经发布。
 
-原 Sites 版本保留完整功能。静态镜像目前只维护 `active` 和 `stations` 两个真实目录；其他目录没有快照时会明确显示不可用，不会用 Active 数据冒充其他目录。
+线上镜像使用 `.github/workflows/pages.yml` 列出的 18 个目录。各目录使用独立快照，缺少任一输入会使发布构建失败。
 
 ## 发布状态
 
-2026-10-05 的合并范围仅包含功能、构建工具与测试。自动发布工作流已从本次改动中排除；仓库没有在本次合并中启用 Pages、申请部署/OIDC 权限或创建定时发布任务。代码推送和本地构建都不会发布这个静态镜像。
-
-如果以后决定发布，需要单独确认托管目标、访问范围、数据更新方式和所需权限，再配置发布流程。当前没有已验证的 Pages 网址；未来实际网址与中国大陆网络连通性均须在部署后另行验收。
+GitHub Pages 使用 Actions 从 `main` 构建并发布 [轨道场](https://zhang-forever.github.io/3d_satelite_explorer/)。推送到主分支或手动运行 Publish orbital explorer 后，构建任务校验静态目录，部署任务将 `out/` 发布到 github-pages 环境。无需单独的发布分支。
 
 ## 数据更新
 
-当前仓库提供手动更新脚本，没有自动调度。脚本只维护选中的两个目录，正常缓存有效期为 4 小时，不预取其他分组。以后如需定时更新，运行频率和发布权限须另行确认。
-
-`public/data/` 不进入版本库（已被 `.gitignore` 忽略），是本地生成物。每次准备快照或部署前都要运行 `npm run data:update -- --groups active,stations`，并核对命令输出的每个分组记录数：
+`public/data/gp/` 中的 18 份已有快照随主分支保存。定时数据刷新由 `refresh-data.yml` 管理，刷新范围以其分组参数为准。Actions 机器人推送的数据提交可通过手动运行发布流程上线。单次发布不保证目录已刷新，实际数据年龄以各文件时间为准。手动更新示例：
 
 ```bash
 npm run data:update -- --groups active,stations
@@ -26,7 +22,7 @@ npm run data:update -- --groups active,stations
 
 服务端在上游不可用时会把 `public/data/gp/<group>.json` 当作内置快照返回。这时分组响应带 `source: "bundled"`，数据状态面板显示「内置快照」和实际记录数，避免把不完整的回退数据当成完整目录。
 
-`project/scripts/data/update-static-data.mjs` 将记录和请求状态保存在本地 `.cache/static-data/<group>.json`，包含拒绝访问标记。迁移到其他执行环境时，需要保留这些状态；本次未配置云端缓存恢复或自动发布。
+`project/scripts/data/update-static-data.mjs` 将记录和请求状态保存在本地 `.cache/static-data/<group>.json`，包含拒绝访问标记。迁移到其他执行环境时，应保留这些状态。
 
 - 成功下载必须是非空、且每条记录都有效的 OMM 数组，才会替换上次数据。
 - 网络错误、无效 JSON、空数组或服务失败时，保留原记录、`fetchedAt` 和错误信息，并至少冷却 2 小时。
@@ -58,8 +54,6 @@ node project/scripts/data/update-static-data.mjs --bootstrap-only --bootstrap-ur
 
 `project/scripts/build/validate-static-output.mjs` 检查选定目录、记录数量和真实下载时间一致，并核对 HTML 的资源、webpack public path、RSC 与图标。页面交互与实际网络访问另由浏览器检查。
 
-## 后续发布参考
-
-是否使用 Pages、GitHub Actions 或其他平台将在需要发布时单独决定。启用前应核对当时适用的权限、额度、站点体积与流量限制；本次合并没有创建服务或部署。
+## 发布参考
 
 资料：[configure-pages 的权限](https://github.com/actions/configure-pages/blob/v5/action.yml)、[GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)、[Pages 限制](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)、[定时任务限制](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)、[CelesTrak 数据使用说明](https://celestrak.org/NORAD/documentation/gp-data-formats.php)。
