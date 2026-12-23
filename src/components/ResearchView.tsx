@@ -7,10 +7,17 @@ import { FeedbackComparison } from "./FeedbackComparison";
 import { MpcReplay } from "./MpcReplay";
 import { MpcForecast } from "./MpcForecast";
 import { ApfField } from "./ApfField";
+import { BPlane } from "./BPlane";
+import { TleValidation } from "./TleValidation";
+import { MpcHorizon } from "./MpcHorizon";
+import { researchTabs, type ResearchTab } from "@/lib/research-route";
 import { sampleReport } from "@/lib/research-demo";
 import type { ReplayBatch } from "@/lib/mpc-replay";
+import type { Predictions } from "@/lib/mpc-horizon";
 
 export type ResearchBatch = {
+  predictions?: Predictions;
+  tleText?: string;
   replay?: ReplayBatch;
   name: string;
   profiles: string[];
@@ -96,9 +103,9 @@ function Timeline({ report, locale }: { report: MpcReport; locale: Locale }) {
   </>;
 }
 
-export function ResearchView({ locale, batch }: {locale: Locale; batch?: ResearchBatch}) {
+export function ResearchView({ locale, batch, initialTab }: {locale: Locale; batch?: ResearchBatch; initialTab?: ResearchTab}) {
   const zh = locale === "zh";
-  const [tab,setTab] = useState(batch?.replay ? "replay" : batch ? "compare" : "field");
+  const [tab,setTab] = useState<ResearchTab>(initialTab ?? (batch?.replay ? "replay" : batch ? "compare" : "field"));
   const [side,setSide] = useState<"before"|"after">("after");
   const [importProfile,setImportProfile] = useState("");
   const [profile,setProfile] = useState(batch?.profiles.includes("check_180") ? "check_180" : batch?.profiles[0] ?? "");
@@ -111,14 +118,14 @@ export function ResearchView({ locale, batch }: {locale: Locale; batch?: Researc
     } catch (e) { return { error: e instanceof Error ? e.message : "TXT" }; }
   }, [profile,side,local,batch]);
   return <div className="lab-view">
-    <div className="lab-controls">
-      <button aria-pressed={tab==="replay"} onClick={() => setTab("replay")}>{zh?"三维避碰":"3D replay"}</button>
-      <button aria-pressed={tab==="field"} onClick={()=>setTab("field")}>{zh?"APF 势场":"APF field"}</button>
-      <button aria-pressed={tab==="ablation"} onClick={()=>setTab("ablation")}>{zh?"四组对比":"APF comparison"}</button>
-      <button aria-pressed={tab==="timeline"} onClick={() => setTab("timeline")}>{zh?"闭环时间线":"MPC timeline"}</button>
-      <button aria-pressed={tab==="compare"} onClick={() => setTab("compare")}>{zh?"提前停机复测":"Cutoff retest"}</button>
-      {batch && <small>{batch.name}</small>}
-    </div>
+    <nav className="research-tabs" aria-label={zh?"实验模块":"Experiments"}>
+      {(Object.keys(researchTabs) as ResearchTab[]).map(key=>
+        <button key={key} aria-pressed={tab===key} onClick={()=>setTab(key)}>{researchTabs[key][zh?0:1]}</button>)}
+    </nav>
+    {batch && !["bplane","field","predictions","tle"].includes(tab) && <small>{batch.name}</small>}
+    {tab==="bplane" && <BPlane locale={locale}/>}
+    <TleValidation visible={tab==="tle"} locale={locale} initialText={batch?.tleText}/>
+    <MpcHorizon locale={locale} visible={tab==="predictions"} initial={batch?.predictions}/>
     {tab==="field" && <ApfField locale={locale}/>}
     <MpcReplay locale={locale} initial={batch?.replay} visible={tab==="replay" || tab==="ablation"} compare={tab==="ablation"}
       profile={batch?.replay ? profile : importProfile} side={side} onSide={setSide}

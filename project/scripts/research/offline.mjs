@@ -7,6 +7,7 @@ import { gzipSync, unzipSync } from "fflate";
 import { build } from "vite";
 import { parseMpcReport } from "../../../src/lib/mpc-report.ts";
 import { parseReplay } from "../../../src/lib/mpc-replay.ts";
+import { parsePredictions } from "../../../src/lib/mpc-horizon.ts";
 import { parseFeedback, pairFeedback } from "../../../src/lib/feedback-comparison.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -14,6 +15,16 @@ if (!process.argv[2]) throw new Error("Pass the retest directory containing befo
 const input = path.resolve(process.argv[2]);
 const csv = {}, reports = {}, hashes = {};
 const replay = process.argv[3] ? parseReplay(await readFile(process.argv[3],"utf8")) : undefined;
+async function optionalInput(file,label) {
+  if (!file) return;
+  const bytes = await readFile(file);
+  hashes[label] = createHash("sha256").update(bytes).digest("hex");
+  return bytes.toString("utf8");
+}
+const forecastText = await optionalInput(process.argv[4],"predictions.json");
+const predictions = forecastText === undefined ? undefined : parsePredictions(forecastText);
+const tleText = await optionalInput(process.argv[5],"TLE validation");
+if (tleText !== undefined) JSON.parse(tleText.replace(/^\uFEFF/,""));
 async function source(file) {
   const bytes = await readFile(path.join(input, file));
   hashes[file] = createHash("sha256").update(bytes).digest("hex");
@@ -64,7 +75,7 @@ const result = await build({
 });
 const script = result[0].output.find(item => item.type === "chunk").code;
 if (replay && Object.keys(replay).some(name=>!profiles.includes(name))) throw new Error("Unmatched replay");
-const bundle = JSON.stringify({name:path.basename(input),csv,reports,profiles,hashes,replay}).replaceAll("<","\\u003c");
+const bundle = JSON.stringify({name:path.basename(input),csv,reports,profiles,hashes,replay,predictions,tleText}).replaceAll("<","\\u003c");
 const styles = (await Promise.all(["orbit-lab","research"].map(file =>
   readFile(path.join(root,"src/app/styles",file+".css"),"utf8")))).join("\n");
 const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">

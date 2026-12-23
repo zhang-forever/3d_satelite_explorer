@@ -10,6 +10,16 @@
 
 [APF–MPC interactive lab · 直接打开自主避碰实验室](https://zhang-forever.github.io/3d_satelite_explorer/#research)
 
+| 专题入口 | 输入与读图方式 |
+| --- | --- |
+| [B 平面 · Encounter plane](https://zhang-forever.github.io/3d_satelite_explorer/#research/bplane) | 输入投影后的距离、硬体半径、长轴标准差、轴比和夹角。Pc 为二维高斯在硬体圆内的积分。Pc_max 固定轴比，将长轴对准偏差方向后搜索尺度，仅适用于图中假设。 |
+| [TLE 验证 · Forecast validation](https://zhang-forever.github.io/3d_satelite_explorer/#research/tle) | 导入 7 天分箱 JSON、12 h 五星 JSON，或同时选择逐点 results.tsv 和可选 covariance_annex.tsv。分箱展示 RMSE 与 RMS(σ)，逐点展示有符号误差与 σ 的比值。三轴联合覆盖率按三个分量同时达标统计。 |
+| [未来轨迹 · MPC horizon](https://zhang-forever.github.io/3d_satelite_explorer/#research/predictions) | 导入 predictions.json。上方切换求解轮次，下方拖动该轮未来时刻。计划可被后续反馈替换。执行结果另见三维避碰。 |
+
+规划文件的顶层字段为 `primary`、`secondary`（NORAD 字符串）、`epoch`（相对 MJD 51544.5 的 UTC-like 秒）、`frame`（GCRS_like）与 `plans`。每轮包含 `call, t, tca, minimumM, maxPc, accepted, burns, samples`。时间相对 epoch，单位为秒。每个推力段给出 start、end 和 RTN 力向量 rtn（N）。样点给出 t、primary、baseline、threat（位置向量，km）。baseline 从当轮导航状态无推力传播。未评估的 maxPc 使用 null。公开的交互示例只演示数据结构和操作。
+
+可选离线打包命令为 `npm run research:offline -- "<复测目录>" replay.json predictions.json validation.json`。末两项按顺序可省略。各数据源独立显示，文件包含本地数据，请勿发布到公开站点。
+
 公开示例使用合成数据。APF 势场显示相遇平面上的距离势和独立的概率项。四组对比只对齐同一星对、同一起点和时窗的共同样点，可选无推力或 `apf_none` 作参考。闭环时间线展示最近 61 周期记录的预测与方案复核距离，未记录的预测留空。可在浏览器中导入自己的文件，科研输出不会随网站发布。
 
 Open **Orbit analysis → Rendezvous**. Expand a scan result and select **3D encounter** to replay 121 synchronized SGP4 samples in the primary's instantaneous RTN frame. Drag or use the arrow keys to rotate the plot. Zoom and switch planes to inspect the miss vector. The centre sample uses the scan TCA, including when the scan minimum lies at a window boundary.

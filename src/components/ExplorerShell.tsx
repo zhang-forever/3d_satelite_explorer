@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { OrbitLab } from "./OrbitLab";
+import { researchRoute, type ResearchTab } from "@/lib/research-route";
 
 import GlobeScene, { type GlobeSceneHandle } from "@/components/GlobeScene";
 import type { CatalogDefinition } from "@/lib/catalogs";
@@ -139,9 +140,9 @@ export default function ExplorerShell() {
   );
   const [rightRailCollapsed, setRightRailCollapsed] = usePersistentState(RIGHT_RAIL_KEY, false);
   const [analysisTab, setAnalysisTab] = useState<AnalysisTab>("rendezvous");
-  const [researchOpen, setResearchOpen] = useState(false);
+  const [researchOpen, setResearchOpen] = useState<ResearchTab | null>(null);
   useEffect(() => {
-    const sync = () => setResearchOpen(window.location.hash === "#research");
+    const sync = () => setResearchOpen(researchRoute(window.location.hash));
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
@@ -769,8 +770,8 @@ export default function ExplorerShell() {
       )}
       style={{ position: "relative" }}
     >
-      {researchOpen && <OrbitLab locale={locale} selection={{mode:"research"}} onClose={() => {
-        setResearchOpen(false);
+      {researchOpen && <OrbitLab locale={locale} selection={{mode:"research", tab:researchOpen}} onClose={() => {
+        setResearchOpen(null);
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
       }}/>}
       {showShortcuts ? (

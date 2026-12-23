@@ -7,6 +7,17 @@ import { sampleTracks } from "@/lib/research-demo";
 
 afterEach(cleanup);
 
+it("advances the solution and the horizon cursor independently",()=>{
+  render(<ResearchView locale="en" initialTab="predictions"/>);
+  fireEvent.change(screen.getByLabelText("Future sample"), {target:{value:"0"}});
+  expect(screen.getByText("Sample +0.000 s")).toBeTruthy();
+  fireEvent.click(screen.getByText("Next"));
+  expect(screen.getByText(/Solve #2/)).toBeTruthy();
+  expect(screen.getByText("Sample +120.000 s")).toBeTruthy();
+  fireEvent.click(screen.getByText("Near TCA"));
+  expect(screen.getByText("Sample +120.000 s")).toBeTruthy();
+});
+
 it("keeps the distance and probability terms independent at the threshold", () => {
   render(<ResearchView locale="zh"/>);
   expect(screen.getByText("0.204800")).toBeTruthy();

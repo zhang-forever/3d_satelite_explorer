@@ -37,3 +37,9 @@
   .mpc-offline .lab-metrics { grid-template-columns: 1fr; }
 }
 .orbit-lab .mpc-demo { padding: 9px 12px; background: #322715; color: #ffda94; border-left: 3px solid #ffb94d; }
+.research-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.orbit-lab .research-tabs button { padding: 5px; line-height:1.25; }
+.orbit-lab .research-tabs button[aria-pressed=true] { background:#473414; color:#ffdb93; }
+@media(max-width:620px) {
+  .research-tabs {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
